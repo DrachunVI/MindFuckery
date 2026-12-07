@@ -41,7 +41,7 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
   1. When a buffer's `getDimensions` size query shared a uniform heap handle with the buffer's loads.
   2. When compiling pixel shader `cad3ecfdcdcf2a7d` (breakable-glass alpha prepass).
 - **Fix:**
-  1. Download the latest **`mindfuckery.exe`** from [`v2026.12.05-enhanced-v2`](https://github.com/gamingwithhomie/mindfuckery/releases/tag/v2026.12.05-enhanced-v2) (or newer) and place it in `MindFuckery\bin\mindfuckery.exe`.
+  1. Download the latest **`mindfuckery.exe`** from [`v2026.12.05-enhanced-v2`](https://github.com/DrachunVI/MindFuckery/releases/tag/v2026.12.05-enhanced-v2) (or newer) and place it in `MindFuckery\bin\mindfuckery.exe`.
   2. **Delete the entire `MindFuckery\cache` folder** (mandatory — otherwise previously cached DXIL before the translator fix will still be fed to `amdxc64.dll`!).
   3. Launch `series-s.cmd`.
   4. If a specific new shader hash still faults on an experimental AMD driver, you can skip it via `$env:MINDFUCKERY_LEAVE_OUT = '<16-char-hex-hash>'`.
@@ -121,7 +121,7 @@ Match the **`+0x...`** offset after `dll` to the table below:
   - Known quirk when stretching a `3840x2160` Series X swapchain via `Alt+Enter` on certain `2560x1440` displays (opening the pause menu temporarily restores it).
   - **Workaround:** Play in the normal window (Windows DWM scales it cleanly without white-out), use a third-party borderless window utility (e.g. Borderless Gaming), or run `series-s.cmd`.
 - **Missing Voices / Audio During Phone Calls:**
-  - **Fixed in [`v2026.12.05-enhanced-v5`](https://github.com/gamingwithhomie/mindfuckery/releases/latest)+** — ported full `DECODE_CONVERT_OPUS` and `CONVERT_PCM` sample-rate conversion (`xapu.dll`) along with XMA2 overlap-buffer carry/resume (`acphal.dll` / `mindfuckery-formats`). Replace `MindFuckery\bin\mindfuckery.exe` with the latest release.
+  - **Fixed in [`v2026.12.05-enhanced-v5`](https://github.com/DrachunVI/MindFuckery/releases/latest)+** — ported full `DECODE_CONVERT_OPUS` and `CONVERT_PCM` sample-rate conversion (`xapu.dll`) along with XMA2 overlap-buffer carry/resume (`acphal.dll` / `mindfuckery-formats`). Replace `MindFuckery\bin\mindfuckery.exe` with the latest release.
   - *(Note: if the caller icon or subtitles shimmer/flicker while FSR Frame Generation is enabled, try toggling **Frame Generation: Off** in `F1`.)*
 - **Windows Defender Flagging `mindfuckery.exe` / `mindfuckery.zip`:**
   - False positive: `mindfuckery.exe` is an unsigned Rust compatibility layer that maps and patches an Xbox PE executable in memory, which triggers generic heuristic detections. Full GPL-3.0 source is in this repository if you prefer to audit and run `cargo build --release -p mindfuckery` yourself.
@@ -152,7 +152,7 @@ If your issue isn't solved above, bundle your logs safely in one click (this **a
    & "C:\path\to\MindFuckery\bin\mindfuckery.exe" zip-logs
    ```
 2. Find the generated `mindfuckery-logs-<timestamp>.zip` inside **`MindFuckery\logs\`**.
-3. Open a new issue at **[github.com/gamingwithhomie/mindfuckery/issues](https://github.com/gamingwithhomie/mindfuckery/issues)** and attach:
+3. Open a new issue at **[github.com/DrachunVI/MindFuckery/issues](https://github.com/DrachunVI/MindFuckery/issues)** and attach:
    - The `mindfuckery-logs-*.zip` file
    - Your **GPU model + VRAM**, **driver version**, **CPU**, and **RAM**
    - Whether you launched **`series-s.cmd`** or **`series-x.cmd`**

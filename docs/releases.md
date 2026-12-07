@@ -1,6 +1,6 @@
 # Releases — which one do I download?
 
-Releases are on [GitHub](https://github.com/gamingwithhomie/mindfuckery/releases) and mirrored (same files) on [Codeberg](https://codeberg.org/gamingwithhomie/mindfuckery/releases).
+Releases are on [GitHub](https://github.com/DrachunVI/MindFuckery/releases).
 
 ## Channels
 

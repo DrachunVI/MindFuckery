@@ -10,10 +10,6 @@ without a subcommand opens the built-in Windows launcher.
 copy of the game. It is not affiliated with or endorsed by the game's
 developer or publisher.
 
-> **Community & Backup Channel (Fluxer):** Join **[https://fluxer.gg/AIsq2bg7](https://fluxer.gg/AIsq2bg7)** for release announcements, AMD/Linux testing, troubleshooting, and backup updates.
->
-> **Codeberg Mirror (backup if GitHub is unavailable):** **[https://codeberg.org/gamingwithhomie/mindfuckery](https://codeberg.org/gamingwithhomie/mindfuckery)** — same code, branches, tags, and release ZIPs (`mindfuckery-v1.0.11-windows-nvidia.zip`, `mindfuckery-v1.0.11-linux-proton.zip`, `mindfuckery-v1.0.11-windows-amd.zip`).
-
 ---
 
 ## Documentation Hub
@@ -35,14 +31,14 @@ Both the **untouched original `mindfuckery` release (`1c2a608`)** and our **Comm
 
 | Version | Branch / Release | Direct Source ZIP |
 |---|---|---|
-| **Enhanced Fork (Recommended)** | [`main`](https://github.com/gamingwithhomie/mindfuckery/tree/main) / [**Latest Release**](https://github.com/gamingwithhomie/mindfuckery/releases/latest) | [Download Enhanced Source (.zip)](https://github.com/gamingwithhomie/mindfuckery/archive/refs/heads/main.zip) |
-| **Original Stock `mindfuckery` (`1c2a608`)** | [`stock-original`](https://github.com/gamingwithhomie/mindfuckery/tree/stock-original) branch / `v1c2a608-stock-original` git tag (archive — not on the Releases page) | [Download Stock Source (.zip)](https://github.com/gamingwithhomie/mindfuckery/archive/refs/tags/v1c2a608-stock-original.zip) |
+| **Enhanced Fork (Recommended)** | [`main`](https://github.com/DrachunVI/MindFuckery/tree/main) / [**Latest Release**](https://github.com/DrachunVI/MindFuckery/releases/latest) | [Download Enhanced Source (.zip)](https://github.com/DrachunVI/MindFuckery/archive/refs/heads/main.zip) |
+| **Original Stock `mindfuckery` (`1c2a608`)** | [`stock-original`](https://github.com/DrachunVI/MindFuckery/tree/stock-original) branch / `v1c2a608-stock-original` git tag (archive — not on the Releases page) | [Download Stock Source (.zip)](https://github.com/DrachunVI/MindFuckery/archive/refs/tags/v1c2a608-stock-original.zip) |
 
 ---
 
 ## 5-Step Quick Start
 
-> **Easiest (v1.1.0+):** Download the **FULL** zip from [**Releases**](https://github.com/gamingwithhomie/mindfuckery/releases/latest) (`mindfuckery-v1.1.0-windows-nvidia-FULL.zip`) — it is the complete ready-to-run `MindFuckery\` folder (`configure.cmd`, `series-s.cmd`, `series-x.cmd`, `bin\mindfuckery.exe`, `bin\dlss\`, `bin\fsr\`, `bin\D3D12\`, `bin\shader-replace\`). No separate base/CNF package needed. Extract it, run `configure.cmd` once (point it at your own game folder), then `series-x.cmd` / `series-s.cmd`. The smaller **UPDATE** zip is only for people who already have a working `MindFuckery\` folder (it replaces `bin\mindfuckery.exe`).
+> **Easiest (v1.1.0+):** Download the **FULL** zip from [**Releases**](https://github.com/DrachunVI/MindFuckery/releases/latest) (`mindfuckery-v1.1.0-windows-nvidia-FULL.zip`) — it is the complete ready-to-run `MindFuckery\` folder (`configure.cmd`, `series-s.cmd`, `series-x.cmd`, `bin\mindfuckery.exe`, `bin\dlss\`, `bin\fsr\`, `bin\D3D12\`, `bin\shader-replace\`). No separate base/CNF package needed. Extract it, run `configure.cmd` once (point it at your own game folder), then `series-x.cmd` / `series-s.cmd`. The smaller **UPDATE** zip is only for people who already have a working `MindFuckery\` folder (it replaces `bin\mindfuckery.exe`).
 
 1. **Extract the FULL release zip** (or, if updating, extract the UPDATE zip over your existing `MindFuckery\` folder).
 2. **Run `configure.cmd`** and select your unpacked game folder (containing `game_scarlett_master.exe` and `.rpf` files).
@@ -63,14 +59,14 @@ Both the **untouched original `mindfuckery` release (`1c2a608`)** and our **Comm
 | Symptom / Error | Cause & Fix |
 |---|---|
 | **`exit -2005270523`** (`0x887A0005` after loading screen) | **GPU Device Removed.** On NVIDIA, run `& "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 2048` (or `1024`) from **Admin PowerShell**. On 8–12 GB cards, use `series-s.cmd` and set `stream_budget = 2500` in `options.ini`. |
-| **`exit -1073741819`** (`0xC0000005` on **AMD RX 9060 XT / 9070 / 9070 XT**) | **AMD `amdxc64` shader compiler crash.** Replace `MindFuckery\bin\mindfuckery.exe` with [**v2+**](https://github.com/gamingwithhomie/mindfuckery/releases/latest) AND **delete the entire `MindFuckery\cache` folder** before launching so broken cached DXIL is rebuilt. |
+| **`exit -1073741819`** (`0xC0000005` on **AMD RX 9060 XT / 9070 / 9070 XT**) | **AMD `amdxc64` shader compiler crash.** Replace `MindFuckery\bin\mindfuckery.exe` with [**v2+**](https://github.com/DrachunVI/MindFuckery/releases/latest) AND **delete the entire `MindFuckery\cache` folder** before launching so broken cached DXIL is rebuilt. |
 | **`exit -1073740791`** (`WaterTarget: no host copy`) | **Wrong GPU or out of VRAM.** Force `MindFuckery\bin\mindfuckery.exe` to **High Performance** in Windows Graphics Settings (fixes laptops/iGPUs), launch `series-s.cmd`, and set `stream_budget = 2000` in `options.ini`. |
 | **`exit -2147483645`** (`+0x3e42541` in `crashes.log` after title screen) | **Missing texture DB file.** Verify `<game_dir>\data\ttdb\graphics\ttdb_graphics.ttpf` (`34,411,776` bytes) exists — incomplete game dumps sometimes omit the `graphics\` subfolder. |
-| **`exit -2147483645`** (`+0x247af2d` at `System Init`, Frame 0) | **Custom output resolution assert.** **Fixed in [v4+](https://github.com/gamingwithhomie/mindfuckery/releases/latest)** (`2560x1440`, `1920x1080`, `1664x936`, `1280x720` now launch cleanly via legacy UI layout + 2 MiB-aligned UI pool sizing). On older builds, delete `resolution = ...` from `settings.ini`. |
+| **`exit -2147483645`** (`+0x247af2d` at `System Init`, Frame 0) | **Custom output resolution assert.** **Fixed in [v4+](https://github.com/DrachunVI/MindFuckery/releases/latest)** (`2560x1440`, `1920x1080`, `1664x936`, `1280x720` now launch cleanly via legacy UI layout + 2 MiB-aligned UI pool sizing). On older builds, delete `resolution = ...` from `settings.ini`. |
 | **`Error: no replacement shaders: none of these folders exists`** | You ran `mindfuckery.exe` outside the full MindFuckery package. Place `mindfuckery.exe` inside **`MindFuckery\bin\`** next to `shader-replace\`, `dlss\`, and `fsr\`, and launch via `series-s.cmd` / `series-x.cmd`. |
 | **Keyboard / Mouse / Controller doesn't respond at startup** | Wait for the pipeline compilation bar at the top of the screen to finish! For DualSense/controllers, also **close Steam and DS4Windows** so they don't hijack the controller. |
 | **Where is `controls.ini`? / How to transfer Darner saves?** | `controls.ini` is optional — copy [`docs/controls.example.ini`](docs/controls.example.ini) to `MindFuckery\controls.ini` to customize keys. For saves, copy **both** `saves\` and `storage\` into `MindFuckery\data\7952987A\` ([guide](docs/setup-and-quickstart.md#4-migrating-game-saves-darner--victory--foxhound--mindfuckery)). |
-| **Missing voice audio on phone calls** | **Fixed in [v5+](https://github.com/gamingwithhomie/mindfuckery/releases/latest)** — ported `DECODE_CONVERT_OPUS` + `CONVERT_PCM` sample-rate conversion (`xapu.dll`) and XMA2 overlap carry/resume (`acphal.dll`). Update `MindFuckery\bin\mindfuckery.exe` to the latest release. |
+| **Missing voice audio on phone calls** | **Fixed in [v5+](https://github.com/DrachunVI/MindFuckery/releases/latest)** — ported `DECODE_CONVERT_OPUS` + `CONVERT_PCM` sample-rate conversion (`xapu.dll`) and XMA2 overlap carry/resume (`acphal.dll`). Update `MindFuckery\bin\mindfuckery.exe` to the latest release. |
 
 ---
 
@@ -82,7 +78,7 @@ If you hit an issue not covered above, generate a sanitized log archive (your **
 & "C:\path\to\MindFuckery\bin\mindfuckery.exe" zip-logs
 ```
 
-Attach the generated `MindFuckery\logs\mindfuckery-logs-*.zip` along with your GPU, driver version, CPU, RAM, and launcher (`series-s` / `series-x`) in **[GitHub Issues](https://github.com/gamingwithhomie/mindfuckery/issues)** or our **[Fluxer Community Channel](https://fluxer.gg/AIsq2bg7)**.
+Attach the generated `MindFuckery\logs\mindfuckery-logs-*.zip` along with your GPU, driver version, CPU, RAM, and launcher (`series-s` / `series-x`) in **[GitHub Issues](https://github.com/DrachunVI/MindFuckery/issues)**.
 
 ---
 

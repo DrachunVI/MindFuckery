@@ -131,7 +131,7 @@ MindFuckery does not require an external launcher, but if you want to build and 
    {
      "id": "mindfuckery",
      "name": "MindFuckery (Enhanced)",
-     "gitUrl": "https://github.com/gamingwithhomie/mindfuckery.git",
+     "gitUrl": "https://github.com/DrachunVI/MindFuckery.git",
      "dependencies": [
        { "name": "Git", "wingetId": "Git.Git", "check": "command:git" },
        { "name": "Visual Studio Build Tools (C++)", "wingetId": "Microsoft.VisualStudio.2022.BuildTools", "check": "vsbuildtools" },
