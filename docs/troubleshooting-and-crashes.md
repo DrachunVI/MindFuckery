@@ -8,9 +8,9 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
 
 | Exit Code (Decimal) | Hex Code | Meaning | Primary Fix |
 |---|---|---|---|
-| **`-2005270523`** | `0x887A0005` | `DXGI_ERROR_DEVICE_REMOVED` (GPU hung / driver reset) | **NVIDIA:** Run `mindfuckery.exe nv-profile --mb 4095` (or `2048`/`1024`) as Admin.<br>**AMD / Low VRAM:** Use `series-s.cmd`, lower `stream_budget`, delete `MindFuckery\cache`. |
+| **`-2005270523`** | `0x887A0005` | `DXGI_ERROR_DEVICE_REMOVED` (GPU hung / driver reset) | **NVIDIA:** Run `mindfuckery.exe nv-profile --mb 4095` (or `2048`/`1024`) as Admin.<br>**AMD / Low VRAM:** Pick the **Series S** profile, lower `stream_budget`, delete `MindFuckery\cache`. |
 | **`-1073741819`** | `0xC0000005` | Access Violation (most common during shader compile on **AMD RX 9060 XT / 9070 / 9070 XT**) | Use the latest `mindfuckery.exe`, **delete `MindFuckery\cache`**, and relaunch. |
-| **`-1073740791`** | `0xC0000409` | Intentional abort (`WaterTarget: no host copy of the texture; stopping`) | **Laptops/Dual-GPU:** Force `MindFuckery\bin\mindfuckery.exe` to **High Performance GPU** in Windows Graphics Settings.<br>**8 GB GPUs:** Use `series-s.cmd` and set `stream_budget = 2500` in `options.ini`. |
+| **`-1073740791`** | `0xC0000409` | Intentional abort (`WaterTarget: no host copy of the texture; stopping`) | **Laptops/Dual-GPU:** Force `MindFuckery\bin\mindfuckery.exe` to **High Performance GPU** in Windows Graphics Settings.<br>**8 GB GPUs:** Use the **Series S** profile and set `stream_budget = 2500`. |
 | **`-2147483645`** | `0x80000003` | Engine breakpoint / assertion (`int3`) | Check the `+0x...` offset in `MindFuckery\data\7952987A\crashes.log` against **Section 3** below! (Usually missing `ttdb_graphics.ttpf` or custom `resolution` in `settings.ini`). |
 
 ---
@@ -29,9 +29,9 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
   1. `set MINDFUCKERY_D3D12_DRED=1` — no change in behaviour; the log then names the command and faulting address. Attach that `play.log` to the issue. If it says no list was in flight and no page fault, the device was removed outside mindfuckery's command lists: check the shader heap above first.
   2. `set MINDFUCKERY_BYTE_VIEWS=0` — buffer views by element instead of the 1.620 byte-offset views.
   3. `set MINDFUCKERY_SHADER_REPLACE=0` — no replacement shaders (first start rebuilds the affected pipelines).
-  Then `series-s.cmd`. The first switch that makes the removal go away names the suspect. The log also names Windows' TDR settings (`TdrLevel`, `TdrDelay`, `TdrDdiDelay`), and warns when a GPU hang would freeze the PC or blue-screen it instead of ending the run with a device removal.
+  Then relaunch with **Series S**. The first switch that makes the removal go away names the suspect. The log also names Windows' TDR settings (`TdrLevel`, `TdrDelay`, `TdrDdiDelay`), and warns when a GPU hang would freeze the PC or blue-screen it instead of ending the run with a device removal.
 - **On AMD GPUs (e.g., RX 6700 XT / 6900 XT / 7000 / 9000):**
-  - Launch with **`series-s.cmd`** first (Series X mode allocates significantly larger heaps and ray-tracing pools).
+  - Pick the **Series S** profile in the launcher first (Series X allocates significantly larger heaps and ray-tracing pools).
   - Delete `MindFuckery\cache` after updating drivers or `mindfuckery.exe`.
   - In `options.ini`, set `stream_budget = 2500` (for 8–12 GB cards) to prevent VRAM eviction hangs during world entry.
 - **Which D3D12 runtime runs:** mindfuckery.exe asks Windows for the Agility SDK runtime in `bin\D3D12\` (1.620). If that `D3D12Core.dll` is missing, or is another version, mindfuckery uses Windows' own runtime or the file's version, and says so in the log (`D3D12 runtime: asking Windows for SDK version ...`). To bisect a device removal, `set MINDFUCKERY_AGILITY=0` runs on Windows' own D3D12 runtime instead (it also turns byte-offset buffer views off).
@@ -43,7 +43,7 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
 - **Fix:**
   1. Use the latest **`mindfuckery.exe`** and place it in `MindFuckery\bin\mindfuckery.exe`.
   2. **Delete the entire `MindFuckery\cache` folder** (mandatory — otherwise previously cached DXIL before the translator fix will still be fed to `amdxc64.dll`!).
-  3. Launch `series-s.cmd`.
+  3. Launch with the **Series S** profile.
   4. If a specific new shader hash still faults on an experimental AMD driver, you can skip it via `$env:MINDFUCKERY_LEAVE_OUT = '<16-char-hex-hash>'`.
 
 ### C. `exit -1073740791` (`WaterTarget: no host copy of the texture; stopping`)
@@ -53,17 +53,17 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
   - Windows routed `mindfuckery.exe` to your integrated Radeon/Intel graphics instead of your dedicated GPU!
   - Go to **Windows Settings > System > Display > Graphics**, click **Add desktop app**, browse to `MindFuckery\bin\mindfuckery.exe`, and set it to **High Performance**.
 - **Fix 2 (Tight VRAM on 6–8 GB GPUs):**
-  - Use **`series-s.cmd`** (not `series-x.cmd`).
+  - Use **the Series S profile** (not the Series X profile).
   - Edit `MindFuckery\options.ini` and set `stream_budget = 2000` (or `2500`).
   - Close VRAM-heavy background apps (web browsers, Wallpaper Engine, hardware-accelerated overlays).
 
 ### D. `Error: no replacement shaders: none of these folders exists`
 - **Cause:** You ran `mindfuckery.exe` outside the MindFuckery runtime folder (or compiled from source and ran `target\release\mindfuckery.exe` directly without `MINDFUCKERY_SHADER_REPLACE`).
-- **Fix:** Copy `mindfuckery.exe` into your full MindFuckery package's **`MindFuckery\bin\`** folder (right beside `shader-replace\`, `dlss\`, and `fsr\`), and start the game via `series-s.cmd` or `series-x.cmd`.
+- **Fix:** Copy `mindfuckery.exe` into your full MindFuckery package's **`MindFuckery\bin\`** folder (right beside `shader-replace\`, `dlss\`, and `fsr\`), and start the game via the **Series S** or **Series X** launcher profile.
 
 ### E. Command Prompt Opens and Closes Immediately
-- **Cause:** Either `configure.cmd` was never run (`no game-dir.txt`), `game-dir.txt` points to the wrong folder (no `game_scarlett_master.exe`), `options.ini` has an invalid value (`frame_rate` only accepts `30`, `40`, or `60`), or you double-clicked `mindfuckery.exe` directly.
-- **Fix:** Run `configure.cmd` first, check `MindFuckery\options.ini`, and run `series-s.cmd` from an open Command Prompt window to read any error message printed.
+- **Cause:** Either the game folder was never picked in the launcher (`no game-dir.txt`), `game-dir.txt` points to the wrong folder (no `game_scarlett_master.exe`), `options.ini` has an invalid value (`frame_rate` only accepts `30`, `40`, or `60`), or you double-clicked `mindfuckery.exe` directly.
+- **Fix:** Pick the game folder in the launcher, check `MindFuckery\options.ini`, and launch from an open Command Prompt window to read any error message printed.
 
 ---
 
@@ -81,7 +81,7 @@ Match the **`+0x...`** offset after `dll` to the table below:
 - **Fix:** Check `<game_dir>\data\ttdb\graphics\ttdb_graphics.ttpf`. Restore/recheck that file from a complete game package, and verify `MindFuckery\game-dir.txt` points to the complete game directory.
 
 ### `+0x247af2d` — Crashes Immediately at Startup (`System Init, Frame 0`) After Changing Resolution
-- **Exact Cause:** Changing `resolution` in `MindFuckery\data\7952987A\settings.ini` or the `F1` menu away from the console preset's native output size (`3840x2160` on `series-x.cmd`, `1920x1080` on `series-s.cmd`) — such as forcing `2560x1440` or `1920x1080` on Series X, or forcing an ultrawide size — causes the engine's UI render-target pool check to assert at `+0x247af2d`.
+- **Exact Cause:** Changing `resolution` in `MindFuckery\data\7952987A\settings.ini` or the `F1` menu away from the console preset's native output size (`3840x2160`, `1920x1080`) — such as forcing `2560x1440` or `1920x1080` on Series X, or forcing an ultrawide size — causes the engine's UI render-target pool check to assert at `+0x247af2d`.
 - **Fix:**
   1. Open `MindFuckery\data\7952987A\settings.ini` and **delete the `resolution = ...` line** so the game boots cleanly again.
   2. Keep Output Resolution at default (`3840x2160` on Series X, `1920x1080` on Series S) and use **`Upscaler Scale`** in the `F1` menu (`DLSS Quality` / `Balanced` / `Performance`) to adjust internal rendering resolution!
@@ -90,11 +90,11 @@ Match the **`+0x...`** offset after `dll` to the table below:
 ### `+0x2219650` — Crashes During Boot Screens on Series S
 - **Registers:** `rdx = rdi = 0x882000`, `r8 = rsi = 0x10000`
 - **Exact Cause:** Series S mode does not support native `1920x1080` DLAA (`upscaler_scale = 1.0`).
-- **Fix:** Open `MindFuckery\data\7952987A\settings.ini` and change `upscaler_scale` to `quality` (`0.67`) or `performance` (`0.5`), or use `series-x.cmd`.
+- **Fix:** Open `MindFuckery\data\7952987A\settings.ini` and change `upscaler_scale` to `quality` (`0.67`) or `performance` (`0.5`), or use the Series X profile.
 
 ### `+0x2237178` or `+0x2237320` — Crashes Within 1 Second (`System Init, Frame 0`)
 - **Exact Cause:** Package mount failure — `appdata0.rpf` is missing, corrupted, renamed (e.g. `appdata0 (1).rpf`), or `game_scarlett_master.exe` is in a parent folder above the `.rpf` files.
-- **Fix:** Keep `game_scarlett_master.exe` in the exact same directory as `appdata0.rpf` and the other `.rpf` archives, and re-run `configure.cmd`.
+- **Fix:** Keep `game_scarlett_master.exe` in the exact same directory as `appdata0.rpf` and the other `.rpf` archives, and point the launcher at it again.
 
 ### `+0x1ce6e13` or `+0x29defb1` — Crashes During Boot or 1–4 Minutes Into Loading Screen
 - **Exact Cause:** Truncated or zero-filled `.rpf` files (often `pack\story000_restofworld\story000_restofworld.rpf` or `levels.rpf` from an interrupted copy/extraction that still shows the expected file size).
@@ -117,9 +117,9 @@ Match the **`+0x...`** offset after `dll` to the table below:
 - **Controller / Keyboard / Mouse Doesn't Respond at Title Screen:**
   - Wait for the pipeline compilation counter at the top of the screen to finish! Input is intentionally held until all queued pipelines finish compiling.
   - If a controller still doesn't respond afterward, close **Steam** (Steam Input hijacks controllers) and **DS4Windows** (not needed — DualSense & DS4 work natively in `mindfuckery.exe`).
-- **1440p Monitor Shows a White Picture When Pressing `Alt+Enter` on `series-x.cmd`:**
+- **1440p Monitor Shows a White Picture When Pressing `Alt+Enter`:**
   - Known quirk when stretching a `3840x2160` Series X swapchain via `Alt+Enter` on certain `2560x1440` displays (opening the pause menu temporarily restores it).
-  - **Workaround:** Play in the normal window (Windows DWM scales it cleanly without white-out), use a third-party borderless window utility (e.g. Borderless Gaming), or run `series-s.cmd`.
+  - **Workaround:** Play in the normal window (Windows DWM scales it cleanly without white-out), use a third-party borderless window utility (e.g. Borderless Gaming), or pick **Series S** in the launcher.
 - **Missing Voices / Audio During Phone Calls:**
   - **Fixed** — ported full `DECODE_CONVERT_OPUS` and `CONVERT_PCM` sample-rate conversion (`xapu.dll`) along with XMA2 overlap-buffer carry/resume (`acphal.dll` / `mindfuckery-formats`). Replace `MindFuckery\bin\mindfuckery.exe` with the latest release.
   - *(Note: if the caller icon or subtitles shimmer/flicker while FSR Frame Generation is enabled, try toggling **Frame Generation: Off** in `F1`.)*
@@ -128,7 +128,7 @@ Match the **`+0x...`** offset after `dll` to the table below:
 - **GTX 10-Series (Pascal, e.g., GTX 1080 Ti) / Older GPUs Without DXR or Mesh Shaders:**
   - The game heavily uses DirectX 12 Ultimate features (Shader Model 6.6, hardware ray tracing / DXR, tiled resources). Cards without DXR / SM 6.6 (GTX 10-series, GTX 16-series) are not supported by MindFuckery's GPU layer.
 - **Linux / Proton (`vkd3d-proton`):**
-  - Use the **Linux/Proton release zip** and the `linux/` scripts inside it (see `README-LINUX.txt` in the zip) — do not use `configure.cmd`/`series-x.cmd` on Linux (Windows PowerShell wrappers). Scripts are LF; if an old zip gives `env: 'bash\r'`, re-download the current zip.
+  - Use the **Linux/Proton release zip** and the `linux/` scripts inside it (see `README-LINUX.txt` in the zip) — do not use the Windows build on Linux (Windows PowerShell wrappers). Scripts are LF; if an old zip gives `env: 'bash\r'`, re-download the current zip.
   - Black world/models but UI fine on Linux = Wine's stub `d3dcompiler_47.dll`: run `linux/setup.sh` (installs Microsoft's real one) or `winetricks -q d3dcompiler_47`.
 - **`controls.ini` Seems Ignored / Wrong Keys:**
   - The log (`logs\play.log`) now tells you exactly: search `controls.ini` — either `loaded custom controls.ini path=... entries=N` or `no controls.ini found (default keybinds in use)` listing every path searched. Put `controls.ini` next to `options.ini` (the `MindFuckery\` folder root), or set `MINDFUCKERY_CONTROLS_INI` to its full path. In-game, **F1 → Controls** edits and saves it live.
@@ -137,7 +137,7 @@ Match the **`+0x...`** offset after `dll` to the table below:
 - **Stuck in First-Person View After an Update:**
   - It's a saved setting, not your save file: press **F7** to toggle it back, or set `first_person = off` in `data\7952987A\settings.ini` (F1 → Picture → *First-person view* also shows its state). An accidental F7 press is the usual cause.
 - **Pixelated / Blocky Shadows (Worse Above 1080p):**
-  - Try in order: in-game RT Local Shadows on **Low**, `series-s.cmd` (its shadow setup differs), and F1 *Texture detail* at full. If the blocks appear only while pipelines are still compiling at launch and clear after a minute, that's pipeline warm-up, not settings. Still blocky afterwards? Attach `zip-logs` — we need the first `refused`/`dropped` lines.
+  - Try in order: in-game RT Local Shadows on **Low**, the Series S profile (its shadow setup differs), and F1 *Texture detail* at full. If the blocks appear only while pipelines are still compiling at launch and clear after a minute, that's pipeline warm-up, not settings. Still blocky afterwards? Attach `zip-logs` — we need the first `refused`/`dropped` lines.
 - **Stutter Every Few Seconds (Good Average FPS):**
   - Launch with `MINDFUCKERY_PIPELINE_WAIT_MS=8` (new shaders stop hitching the frame), keep the Windows pagefile on an SSD with room, and try Frame Generation **Off** to compare (FG adds latency; if it feels worse with FG on, say so in the report — pacing data is in the F3 panel).
 
@@ -155,4 +155,4 @@ If your issue isn't solved above, bundle your logs safely in one click (this **a
 3. Open a new issue at **[github.com/DrachunVI/MindFuckery/issues](https://github.com/DrachunVI/MindFuckery/issues)** and attach:
    - The `mindfuckery-logs-*.zip` file
    - Your **GPU model + VRAM**, **driver version**, **CPU**, and **RAM**
-   - Whether you launched **`series-s.cmd`** or **`series-x.cmd`**
+   - Whether you launched the **Series S** or **Series X** profile

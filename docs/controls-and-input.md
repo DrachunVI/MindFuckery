@@ -50,7 +50,7 @@ Both are off by default and change nothing when left off.
 2. Edit any key or sensitivity value and restart the game.
 
 ### Showing PC Key-Cap Button Prompts In-Game
-With `MINDFUCKERY_PROMPTS=auto` (the default) key caps are chosen at start when `MINDFUCKERY_CONTROLS=mnk` is set or no controller is connected. To force them anyway (for example with a pad plugged in), set in `MindFuckery\bin\launch.ps1`:
+With `MINDFUCKERY_PROMPTS=auto` (the default) key caps are chosen at start when `MINDFUCKERY_CONTROLS=mnk` is set or no controller is connected. To force them anyway (for example with a pad plugged in), set it as an environment variable before launching :
 ```powershell
 $env:MINDFUCKERY_PROMPTS = 'keys'
 ```
@@ -62,10 +62,10 @@ $env:MINDFUCKERY_PROMPTS = 'keys'
 mindfuckery includes **native HID support** over **both USB and Bluetooth** — no third-party remappers needed!
 
 1. **Close DS4Windows and Steam completely** before launching! Both tools intercept or create virtual Xbox controllers that conflict with native HID polling.
-2. Connect your DualSense or DualShock 4 via USB or Bluetooth and launch `series-s.cmd` or `series-x.cmd`.
+2. Connect your DualSense or DualShock 4 via USB or Bluetooth and launch the game.
 3. **PlayStation Prompts** (`Cross`, `Circle`, `Square`, `Triangle`, `L1`–`R2`, `Touchpad`) activate **automatically** when `MINDFUCKERY_PROMPTS=auto` detects a PlayStation controller.
-4. **Adaptive Triggers** (`MINDFUCKERY_DS_TRIGGERS=1`) are enabled by default in `launch.ps1`.
-5. **Optional Customization** (in `MindFuckery\bin\launch.ps1`):
+4. **Adaptive Triggers** (`MINDFUCKERY_DS_TRIGGERS=1`) are off by default.
+5. **Optional Customization** (set these as environment variables before launching):
    - `$env:MINDFUCKERY_DS_LIGHTBAR = 'FF0080'` (hex RGB color, or `'off'` to turn off the LED bar)
    - `$env:MINDFUCKERY_DS_TRIGGER_RUMBLE = '1'` (mirrors game rumble motors onto adaptive triggers)
    - `$env:MINDFUCKERY_PROMPTS = 'xbox'` (if you prefer Xbox ABXY icons on a PlayStation pad)

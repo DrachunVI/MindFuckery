@@ -6,7 +6,7 @@
 
 | Command | Description |
 |---|---|
-| `mindfuckery.exe run "<game_exe>" --execute [--console series-x\|series-s] [--stream-budget <MB>]` | Runs the title (normally invoked via `series-s.cmd` / `series-x.cmd`). |
+| `mindfuckery.exe run "<game_exe>" --execute [--console series-x\|series-s] [--stream-budget <MB>]` | Runs the title directly (the launcher does this for you). |
 | `mindfuckery.exe nv-profile` | Shows the current NVIDIA driver shader heap (`0x001ABC0F`) setting for `mindfuckery.exe` (no Admin needed). |
 | `mindfuckery.exe nv-profile --mb 4095` *(or `2048`/`1024`)* | Creates/updates the `"MindFuckery (shader heap)"` NVIDIA driver profile (run from **Administrator** PowerShell/CMD). |
 | `mindfuckery.exe nv-profile --remove` | Removes the `"MindFuckery (shader heap)"` NVIDIA profile (requires Administrator). |
@@ -17,7 +17,7 @@
 
 ## 2. Environment Variables (`MINDFUCKERY_*`)
 
-Set these in `MindFuckery\bin\launch.ps1` (or in your shell before running `mindfuckery.exe run`):
+Set these as environment variables before launching (e.g. `set` in cmd or System Environment Variables), or pass them to `mindfuckery.exe run` directly:
 
 ### Input, Mouse & DualSense
 | Variable | Values | Default | Description |
@@ -29,7 +29,7 @@ Set these in `MindFuckery\bin\launch.ps1` (or in your shell before running `mind
 | `MINDFUCKERY_VEHICLE_AUTO_CENTER` | `0`, `1` | `1` | Set `0` to keep the vehicle camera where you left it (no auto-center; build 1.0.2.1). Also `vehicle_auto_center` in `controls.ini`. |
 | `MINDFUCKERY_KEYBOARD_DRIVING` | `0`, `1` | `0` | Set `1` for keyboard driving: at the wheel W / S are gas / brake, Shift / Ctrl lean, right / left mouse buttons are LB / RB (build 1.0.2.1). Also `keyboard_driving` in `controls.ini`. |
 | `MINDFUCKERY_PROMPTS` | `auto`, `playstation`, `keys`, `xbox` | `auto` | In-game button icon style, chosen once at start. `auto` = key caps with `MINDFUCKERY_CONTROLS=mnk` or when no controller is connected, PlayStation symbols if a DualSense/DS4 is connected, otherwise Xbox; `keys` = PC keyboard key caps. |
-| `MINDFUCKERY_DS_TRIGGERS` | `0`, `1` | `0` (`1` in `launch.ps1`) | Enables DualSense adaptive triggers over USB & Bluetooth. |
+| `MINDFUCKERY_DS_TRIGGERS` | `0`, `1` | `0` | Enables DualSense adaptive triggers over USB & Bluetooth. |
 | `MINDFUCKERY_DS_TRIGGER_RUMBLE` | `0`, `1` | `0` | Mirrors controller rumble onto DualSense triggers. |
 | `MINDFUCKERY_DS_LIGHTBAR` | `RRGGBB` hex or `off` | blue | Custom DualSense LED lightbar color (e.g. `FF0080`) or `off`. |
 

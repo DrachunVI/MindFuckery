@@ -17,7 +17,7 @@ developer or publisher.
 | Guide | What It Covers |
 |---|---|
 | **[Releases — Which One Do I Download?](docs/releases.md)** | Stable vs AMD channels, FULL vs UPDATE zips, updating without recompiling shaders, verifying SHA-256 |
-| **[Setup, Quick Start & Save Migration](docs/setup-and-quickstart.md)** | Required `MindFuckery\` folder structure, `nv-profile`, VRAM presets (`series-s` vs `series-x`), laptop iGPU fix, save transfers |
+| **[Setup, Quick Start & Save Migration](docs/setup-and-quickstart.md)** | Required `MindFuckery\` folder structure, `nv-profile`, Series X / Series S profiles, laptop iGPU fix, save transfers |
 | **[Troubleshooting, Exit Codes & Crash Offsets](docs/troubleshooting-and-crashes.md)** | Instant fixes for `-2005270523`, `-1073741819` (AMD), `-1073740791` (`WaterTarget`), `-2147483645` (`+0x3e42541`, `+0x247af2d`, etc.) |
 | **[Controls, Mouse & Keyboard, DualSense & Mods](docs/controls-and-input.md)** | Raw Input mouse capture, default PC GTA keys, custom [`controls.example.ini`](docs/controls.example.ini), native DualSense USB/BT, `mods\` loader |
 | **[Community FAQ (Q&A)](docs/faq.md)** | Why RAM/FPS is better (UMA), Ray Tracing & resolution defaults, 5–10 min 8 GB crash fix, Profile Inspector `victory.exe` mistake, building from source |
@@ -25,21 +25,14 @@ developer or publisher.
 
 ---
 
-## 5-Step Quick Start
+## Quick Start
 
-> Download the latest release zip from [**Releases**](https://github.com/DrachunVI/MindFuckery/releases/latest) — the FULL package is the complete ready-to-run `MindFuckery\` folder (`configure.cmd`, `series-s.cmd`, `series-x.cmd`, `bin\mindfuckery.exe`, `bin\dlss\`, `bin\fsr\`, `bin\D3D12\`, `bin\shader-replace\`). Extract it, run `configure.cmd` once (point it at your own game folder), then `series-x.cmd` / `series-s.cmd`.
+1. **Install the MindFuckery runtime folder** and point it at your unpacked game folder (containing `game_scarlett_master.exe` and the `.rpf` archives) in the launcher's settings.
+2. **NVIDIA GPUs — set the shader heap once**: in the launcher pick the NVIDIA shader-heap row (or run `mindfuckery.exe nv-profile --mb 4095` from an Administrator terminal). Without it the driver can kill the game with `0x887A0005`.
+3. **Laptops / iGPU systems:** Windows Settings > System > Display > Graphics — add `mindfuckery.exe`, set **High Performance**.
+4. **Pick a console profile in the launcher** — **Series S** for 8–12 GB VRAM, **Series X** for 16 GB+. Custom profiles are saved too.
+5. **Press Play** and wait for the shader-compilation counter to reach 100% — input is held until pipelines finish.
 
-1. **Extract the release zip** (or, if updating, extract the UPDATE zip over your existing `MindFuckery\` folder).
-2. **Run `configure.cmd`** and select your unpacked game folder (containing `game_scarlett_master.exe` and `.rpf` files).
-3. **NVIDIA GPUs — Set Shader Heap once** (open **Windows PowerShell as Administrator** and paste one line):
-   ```powershell
-   & "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 2048
-   ```
-   *(Use `--mb 1024` for 8 GB VRAM cards; no NVIDIA Profile Inspector needed!)*
-4. **Laptops / CPUs with Integrated Graphics:** Go to **Windows Settings > System > Display > Graphics**, add `MindFuckery\bin\mindfuckery.exe`, and set it to **High Performance** (your dedicated GPU).
-5. **Launch via `series-s.cmd`** (recommended for 8–12 GB VRAM) or **`series-x.cmd`** (16 GB+ VRAM). **Wait for the shader compilation counter at the top of the window to reach 100%** — keyboard, mouse, and controller input are intentionally held until compilation finishes!
-
----
 
 ## Fast Self-Diagnosis (Most Common Issues)
 
@@ -47,12 +40,12 @@ developer or publisher.
 
 | Symptom / Error | Cause & Fix |
 |---|---|
-| **`exit -2005270523`** (`0x887A0005` after loading screen) | **GPU Device Removed.** On NVIDIA, run `& "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 2048` (or `1024`) from **Admin PowerShell**. On 8–12 GB cards, use `series-s.cmd` and set `stream_budget = 2500` in `options.ini`. |
+| **`exit -2005270523`** (`0x887A0005` after loading screen) | **GPU Device Removed.** On NVIDIA, run `& "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 2048` (or `1024`) from **Admin PowerShell**. On 8–12 GB cards pick the **Series S** profile and lower the stream budget in the launcher/options. |
 | **`exit -1073741819`** (`0xC0000005` on **AMD RX 9060 XT / 9070 / 9070 XT**) | **AMD `amdxc64` shader compiler crash.** Use the latest `mindfuckery.exe` AND **delete the entire `MindFuckery\cache` folder** before launching so broken cached DXIL is rebuilt. |
-| **`exit -1073740791`** (`WaterTarget: no host copy`) | **Wrong GPU or out of VRAM.** Force `MindFuckery\bin\mindfuckery.exe` to **High Performance** in Windows Graphics Settings (fixes laptops/iGPUs), launch `series-s.cmd`, and set `stream_budget = 2000` in `options.ini`. |
+| **`exit -1073740791`** (`WaterTarget: no host copy`) | **Wrong GPU or out of VRAM.** Force `MindFuckery\bin\mindfuckery.exe` to **High Performance** in Windows Graphics Settings (fixes laptops/iGPUs), pick **Series S** in the launcher and set `stream_budget = 2000` in `options.ini`. |
 | **`exit -2147483645`** (`+0x3e42541` in `crashes.log` after title screen) | **Missing texture DB file.** Verify `<game_dir>\data\ttdb\graphics\ttdb_graphics.ttpf` (`34,411,776` bytes) exists — incomplete game dumps sometimes omit the `graphics\` subfolder. |
 | **`exit -2147483645`** (`+0x247af2d` at `System Init`, Frame 0) | **Custom output resolution assert.** **Fixed in the current build** (`2560x1440`, `1920x1080`, `1664x936`, `1280x720` now launch cleanly via legacy UI layout + 2 MiB-aligned UI pool sizing). On older builds, delete `resolution = ...` from `settings.ini`. |
-| **`Error: no replacement shaders: none of these folders exists`** | You ran `mindfuckery.exe` outside the full MindFuckery package. Place `mindfuckery.exe` inside **`MindFuckery\bin\`** next to `shader-replace\`, `dlss\`, and `fsr\`, and launch via `series-s.cmd` / `series-x.cmd`. |
+| **`Error: no replacement shaders: none of these folders exists`** | You ran `mindfuckery.exe` outside the full MindFuckery package. Place `mindfuckery.exe` inside **`MindFuckery\bin\`** next to `shader-replace\`, `dlss\`, and `fsr\`, and launch via the launcher. |
 | **Keyboard / Mouse / Controller doesn't respond at startup** | Wait for the pipeline compilation bar at the top of the screen to finish! For DualSense/controllers, also **close Steam and DS4Windows** so they don't hijack the controller. |
 | **Where is `controls.ini`? / How to transfer Darner saves?** | `controls.ini` is optional — copy [`docs/controls.example.ini`](docs/controls.example.ini) to `MindFuckery\controls.ini` to customize keys. For saves, copy **both** `saves\` and `storage\` into `MindFuckery\data\7952987A\` ([guide](docs/setup-and-quickstart.md#4-migrating-game-saves-darner--victory--foxhound--mindfuckery)). |
 | **Missing voice audio on phone calls** | **Fixed** — ported `DECODE_CONVERT_OPUS` + `CONVERT_PCM` sample-rate conversion (`xapu.dll`) and XMA2 overlap carry/resume (`acphal.dll`). Update `MindFuckery\bin\mindfuckery.exe` to the latest release. |
@@ -67,7 +60,7 @@ If you hit an issue not covered above, generate a sanitized log archive (your **
 & "C:\path\to\MindFuckery\bin\mindfuckery.exe" zip-logs
 ```
 
-Attach the generated `MindFuckery\logs\mindfuckery-logs-*.zip` along with your GPU, driver version, CPU, RAM, and launcher (`series-s` / `series-x`) in **[GitHub Issues](https://github.com/DrachunVI/MindFuckery/issues)**.
+Attach the generated `MindFuckery\logs\mindfuckery-logs-*.zip` along with your GPU, driver version, CPU, RAM, and launcher (Series X / Series S) in **[GitHub Issues](https://github.com/DrachunVI/MindFuckery/issues)**.
 
 ---
 

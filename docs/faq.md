@@ -13,27 +13,23 @@ Console titles expect a 16 GB **Unified Memory Architecture (UMA)** where CPU an
 
 ---
 
-### 2. Is Ray Tracing on by default? What resolution does `series-s` vs `series-x` run at?
-- **Ray Tracing:** **Yes!** Hardware Ray Tracing (DXR `Tier 1.1+` via `bvh.rs` / `rt.rs`) is **enabled automatically** in both `series-s` and `series-x` whenever your GPU supports hardware ray tracing.
+### 2. Is Ray Tracing on by default? What resolution does **Series S** vs **Series X** run at?
+- **Ray Tracing:** **Yes!** Hardware Ray Tracing (DXR `Tier 1.1+` via `bvh.rs` / `rt.rs`) is **enabled automatically** in both **Series S** and **Series X** whenever your GPU supports hardware ray tracing.
 - **Resolution:**
-  - **`series-s.cmd`** outputs a `1920x1080` picture (upscaled via DLSS or FSR from internal render scale, e.g. 720p at Quality or 540p at Performance).
-  - **`series-x.cmd`** outputs a `3840x2160` (4K) picture (upscaled via DLSS or FSR from internal render scale, e.g. 1440p at Quality or 1080p at Performance).
+  - The **Series S** profile outputs a `1920x1080` picture (upscaled via DLSS or FSR from internal render scale, e.g. 720p at Quality or 540p at Performance).
+  - The **Series X** profile outputs a `3840x2160` (4K) picture (upscaled via DLSS or FSR from internal render scale, e.g. 1440p at Quality or 1080p at Performance).
   - When you press **`Alt + Enter`** for Borderless Fullscreen, the window stretches cleanly to fill your monitor.
 
 ---
 
 ### 3. How do I go Fullscreen?
 - Press **`Alt + Enter`** at any time in-game to toggle Borderless Fullscreen.
-- Or, in `mindfuckery.exe`, add `$env:MINDFUCKERY_DISPLAY_MODE = 'borderless'` inside `MindFuckery\bin\launch.ps1` to start in Borderless Fullscreen automatically every time.
+- Or set `MINDFUCKERY_DISPLAY_MODE=borderless` as an environment variable (or pick the display mode in the launcher) to start in Borderless Fullscreen every time.
 
 ---
 
-### 4. I don't see `series-s.cmd`, `series-x.cmd`, or `configure.cmd`!
-Two possibilities:
-1. **Windows hides file extensions by default:** Look for files simply named **`configure`**, **`series-s`**, and **`series-x`** (with gear/command icons) in your `MindFuckery\` folder.
-2. **You downloaded only the GitHub source ZIP or standalone `mindfuckery.exe`:** GitHub only hosts the open-source `mindfuckery` code and `mindfuckery.exe` binary. You must extract the base MindFuckery runtime folder first (which contains `configure`, `series-s`, `series-x`, `bin\dlss`, `bin\fsr`, and `bin\shader-replace`), then place the `mindfuckery.exe` inside **`MindFuckery\bin\`**.
-
----
+### 4. Where is the launcher and how do I start the game?
+Run **`MindFuckery\bin\mindfuckery.exe`** with no arguments — the built-in graphical launcher opens. Pick your game folder and console profile (Series X / Series S) there and press **Play**. If you only have a bare `mindfuckery.exe` without the runtime folders (`bin\dlss`, `bin\fsr`, `bin\shader-replace`, `bin\D3D12`), get the full package first.
 
 ### 5. Do I still need NVIDIA Profile Inspector? Why did Profile Inspector not stop my crashes?
 - **With this build:** **No** — just run `& "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 4095` (`2048` on 8 GB GPUs) once from an **Administrator PowerShell**.

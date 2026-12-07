@@ -20,8 +20,7 @@ repository — take those DLLs from a release package or an existing runtime fol
 ## Using a release package
 
 Release zips follow the `mindfuckery-vX.Y.Z-*.zip` naming. The **FULL** package is the complete
-ready-to-run `MindFuckery\` folder (`configure.cmd`, `series-s.cmd`, `series-x.cmd`,
-`bin\mindfuckery.exe`, `bin\dlss\`, `bin\fsr\`, `bin\D3D12\`, `bin\shader-replace\`); the **UPDATE** zip
+ready-to-run `MindFuckery\` folder (`bin\mindfuckery.exe`, `bin\dlss\`, `bin\fsr\`, `bin\D3D12\`, `bin\shader-replace\`); the **UPDATE** zip
 only replaces `bin\mindfuckery.exe` in an existing folder. **No game files are included** — you supply
 your own game folder.
 

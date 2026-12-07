@@ -8,115 +8,85 @@
 
 To run the game, you need **two things**:
 1. **Your unpacked game folder** containing `game_scarlett_master.exe`, the `.rpf` archives (`appdata0.rpf`, `common.rpf`, `levels.rpf`, etc.), and `data\ttdb\graphics\ttdb_graphics.ttpf` (`34,411,776` bytes).
-2. **The full MindFuckery runtime folder** (which includes `configure.cmd`, `series-s.cmd`, `series-x.cmd`, `options.ini`, `bin\dlss\`, `bin\fsr\`, `bin\shader-replace\`, and `bin\SDL3.dll`).
+2. **The MindFuckery runtime folder** with `bin\mindfuckery.exe`, `bin\dlss\`, `bin\fsr\`, `bin\D3D12\`, and `bin\shader-replace\`.
 
 > [!WARNING]
 > **Do not run `mindfuckery.exe` in an empty folder!**
-> Downloading *only* `mindfuckery.exe` from GitHub Releases without the base MindFuckery folder structure will fail immediately with:
+> A bare `mindfuckery.exe` without the runtime folders fails immediately with:
 > `Error: no replacement shaders: none of these folders exists: ...\shader-replace`
-> Always extract the base MindFuckery package first, then copy `mindfuckery.exe` into `MindFuckery\bin\mindfuckery.exe` (overwriting the existing file).
 
 Expected `MindFuckery\` folder layout:
 ```text
 MindFuckery\
-├── configure.cmd
-├── series-s.cmd
-├── series-x.cmd
-├── options.ini
-├── controls.ini          (optional — see docs/controls.example.ini)
-├── game-dir.txt          (created by configure.cmd)
-├── mods\                 (optional — drop .dll / .asi trainers here)
-├── mfg\                  (optional — drop MFGUnlocker winmm.dll here)
-└── bin\
-    ├── mindfuckery.exe          <-- replace this with the `mindfuckery.exe` binary
-    ├── launch.ps1
-    ├── SDL3.dll
-    ├── dlss\
-    ├── fsr\
-    └── shader-replace\
+├── bin\
+│   ├── mindfuckery.exe          <-- the launcher + compatibility layer
+│   ├── dlss\
+│   ├── fsr\
+│   ├── D3D12\
+│   └── shader-replace\
+├── cache\                      (created on first run — shader/pipeline cache)
+├── data\                       (created on first run — settings, saves, logs)
+└── game-dir.txt                 (written by the launcher when you pick the game folder)
 ```
 
 ---
 
 ## 2. Step-by-Step First Launch
 
-### Step 1 — Point MindFuckery to your game folder
-Double-click **`configure.cmd`** inside your `MindFuckery\` folder and select your unpacked game directory (the folder containing `game_scarlett_master.exe`). This writes `game-dir.txt`.
+### Step 1 — Open the launcher and pick your game folder
+Run **`mindfuckery.exe`** with no arguments — the built-in graphical launcher opens.
+Select your unpacked game directory (the folder containing `game_scarlett_master.exe`) in the settings; it is remembered for next time.
 
-### Step 2 — Apply the NVIDIA Shader Heap Fix (NVIDIA GPUs only)
-By default, NVIDIA's D3D12 driver limits the shader heap to **512 MiB**, which causes **`exit -2005270523` (`0x887A0005` Device Removed)** right after the loading screen.
+### Step 2 — Console profile: Series X or Series S
+In the launcher choose the console profile:
 
-With the `mindfuckery.exe`, you **do not** need NVIDIA Profile Inspector. Open **Windows PowerShell as Administrator** and run **one** line (replace the path with your actual `MindFuckery\bin\mindfuckery.exe` path):
+| GPU VRAM | Recommended profile | Notes |
+|---|---|---|
+| **16–32 GB** (RTX 4080/4090/5070 Ti/5080/5090, RX 7900/9070 XT) | **Series X** | Native 4K output path, larger heaps |
+| **12 GB** (RTX 3060 12GB, 4070, 5070, RX 6700 XT / 9060 XT) | **Series S** or Series X | Series S is the safer pick |
+| **8–10 GB** (RTX 3070, 3070 Ti, 3080 10GB, 4060 Ti 8GB) | **Series S** | Lower memory footprint |
+| **6 GB** (RTX 2060, 3060 Laptop, 4050 Laptop — *tight!*) | **Series S** | Lower texture detail in F1 if needed |
 
-- **For 12 GB+ VRAM cards** (RTX 3060 12GB, 3080 12GB, 3090, 4070+, 5070+, 5080, 5090):
+Custom profiles with their own budgets are saved in the launcher too.
+
+### Step 3 — NVIDIA shader heap (NVIDIA GPUs, once)
+By default NVIDIA's D3D12 driver limits the shader heap to **512 MiB**, which causes **`exit -2005270523` (`0x887A0005` Device Removed)** after the loading screen. Fix it once:
+
+- In the launcher, pick a value in the **NVIDIA shader heap** row, or
+- Open **Windows PowerShell as Administrator** and run:
   ```powershell
   & "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 4095
   ```
-  *(Use `--mb 2048` if 4095 is refused by the driver.)*
-- **For 8–10 GB VRAM cards** (RTX 3060 Ti, 3070, 3070 Ti, 3080 10GB, 4060, 4060 Ti 8GB):
-  ```powershell
-  & "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 1024
-  ```
+  *(Use `--mb 2048` or `--mb 1024` on 8 GB cards if 4095 is refused.)*
 
-*(You can check the current setting anytime without admin rights using `& "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile`.)*
+Check the current setting anytime without admin rights: `mindfuckery.exe nv-profile`.
 
-### Step 3 — Laptop / Dual-GPU Users: Force Dedicated GPU
-If your PC has both an Intel/AMD integrated GPU and a dedicated NVIDIA/AMD GPU, Windows may route `mindfuckery.exe` to the integrated GPU, causing **`exit -1073740791` (`WaterTarget`)** on startup:
-1. Open **Windows Settings > System > Display > Graphics**.
-2. Click **Add desktop app** and select `MindFuckery\bin\mindfuckery.exe`.
-3. Set GPU preference to **High Performance** (your dedicated RTX / Radeon GPU).
+### Step 4 — Laptop / dual-GPU users: force the dedicated GPU
+If Windows routes `mindfuckery.exe` to your integrated GPU you get **`exit -1073740791` (`WaterTarget`)** on startup:
+1. **Windows Settings > System > Display > Graphics** > **Add desktop app** > `MindFuckery\bin\mindfuckery.exe`.
+2. Set GPU preference to **High Performance**.
 
-### Step 4 — Choose `series-s.cmd` or `series-x.cmd` by VRAM
-
-| GPU VRAM | Recommended Launcher | Recommended `options.ini` | Recommended `F1` Menu Settings |
-|---|---|---|---|
-| **16–32 GB** (RTX 4080/4090/5070 Ti/5080/5090, RX 7900/9070 XT) | `series-x.cmd` | `stream_budget = default` | DLSS/FSR Quality, Frame Gen 2x–4x, Reflex On |
-| **12 GB** (RTX 3060 12GB, 4070, 5070, RX 6700 XT / 9060 XT) | `series-s.cmd` *(or `series-x.cmd` w/ budget)* | `stream_budget = 3000` (if Series X) | DLSS/FSR Quality or Balanced, Frame Gen 2x |
-| **8–10 GB** (RTX 3070, 3070 Ti, 3080 10GB, 4060 Ti 8GB) | **`series-s.cmd`** | `stream_budget = 2500` | DLSS Quality or Balanced, Frame Gen 2x, Texture Detail Default/-1 |
-| **6 GB** (RTX 2060, 3060 Laptop, 4050 Laptop — *tight!*) | **`series-s.cmd`** | `stream_budget = 1500` | DLSS Performance, Texture Detail -2, close browsers/overlays |
-
-> [!NOTE]
-> **Do I always launch via `series-s.cmd` or `series-x.cmd`?**
-> Yes! Do **not** double-click `mindfuckery.exe` directly — `series-s.cmd` and `series-x.cmd` set `MINDFUCKERY_CACHE_DIR`, `MINDFUCKERY_DATA_DIR`, `MINDFUCKERY_DLSS_PATH`, and `MINDFUCKERY_FSR_PATH`. You can right-click `series-s.cmd` or `series-x.cmd` and click **Send to > Desktop (create shortcut)** for one-click launching.
->
-> **Prefer separate one-click launchers for KB+M, Xbox, and PlayStation gamepads?** See [docs/launchers/README.md](launchers/README.md) for pure-ASCII `.bat` templates with matching on-screen prompts (`keys` / `xbox` / `playstation` + DualSense adaptive triggers).
-
-> **Built-in Windows launcher:** Start `mindfuckery.exe` without a CLI subcommand to open the graphical launcher. The Settings page includes Series X / Series S and custom profiles, memory budgets, and launch-time options also exposed by the in-game F1 menu (resolution, frame cap, upscaler, frame generation, sharpening, exposure, Reflex, texture detail, HUD, and language). Profiles and the chosen game executable are saved under `%LOCALAPPDATA%\mindfuckery`; values left on **Auto** are not overridden, so the game keeps its saved settings. Click **Play** to launch through the runtime; the launcher does not require a separate `.bat` file.
-
-### Step 5 — Wait for Shader Precompilation at Startup!
-On first launch (or after clearing `MindFuckery\cache`), **all keyboard, mouse, and controller input is intentionally held** until the pipeline compilation counter at the top of the window reaches 100%. Once `play.log` prints:
-```text
-pipelines: every queued one is made, the title gets its input
-```
-your controller, keyboard, and mouse will immediately work!
+### Step 5 — Press Play and wait for shader precompilation
+On first launch (or after clearing `MindFuckery\cache`), **all input is intentionally held** until the pipeline counter at the top of the window reaches 100%. Once `play.log` prints `pipelines: every queued one is made, the title gets its input`, controls work.
 
 ---
 
-## 3. Updating GPU Drivers or `mindfuckery.exe` (Clearing Shader Cache)
+## 3. Updating drivers or `mindfuckery.exe` (shader cache)
 
-Whenever you:
-- Update your **NVIDIA or AMD GPU driver**, OR
-- Update `mindfuckery.exe` to a version with shader translator fixes (such as the **AMD `amdxc64` crash fix**),
-
-**delete the `MindFuckery\cache` folder** before launching! Old cached DXIL/pipeline blobs will otherwise continue to be loaded and can cause stutters or repeat crashes. *(Deleting `MindFuckery\cache` never touches your saves — saves live in `MindFuckery\data`.)*
+Whenever you update your **GPU driver** or `mindfuckery.exe` across a shader-translator change, **delete the `MindFuckery\cache` folder** before launching — stale cached DXIL/pipeline blobs otherwise keep being loaded. *(Deleting `cache\` never touches saves — those live in `MindFuckery\data`.)*
 
 ---
 
-## 4. Migrating Game Saves (Darner / VIctory / FoxHound ↔ MindFuckery)
+## 4. Migrating game saves from other ports
 
-Saves are **100% compatible** across Darner, VIctory, FoxHound, and MindFuckery because they all use the same Xbox save container format — **as long as you copy BOTH `saves` and `storage` into the exact folder level**:
+Saves are **100% compatible** across community ports of this title (Darner, VIctory, FoxHound, MindFuckery) because they all use the same Xbox save container format — **as long as you copy BOTH `saves` and `storage` into the exact folder level**:
 
 1. **Close the game completely.**
-2. Open your source save directory:
-   - **Darner:** `%LOCALAPPDATA%\darner\data\7952987A\`
-   - **VIctory / FoxHound:** `%LOCALAPPDATA%\victory\data\7952987A\`
+2. Open your source save directory, e.g. `%LOCALAPPDATA%\<port>\data\7952987A\`.
 3. Copy **both** the **`saves`** folder and the **`storage`** folder.
 4. Paste them directly into **`MindFuckery\data\7952987A\`** so the final paths are:
    - `MindFuckery\data\7952987A\saves\`
    - `MindFuckery\data\7952987A\storage\`
 
 > [!IMPORTANT]
-> If you only copy `saves` without `storage`, or accidentally create an extra nested folder (`MindFuckery\data\7952987A\7952987A\saves`), the game will treat the profile as empty, start from scratch, and overwrite it! Always keep a backup copy first.
-
----
-
+> If you only copy `saves` without `storage`, or accidentally create an extra nested folder (`MindFuckery\data\7952987A\7952987A\saves`), the game treats the profile as empty and overwrites it. Keep a backup first.
