@@ -457,6 +457,21 @@ struct SystemCommit {
     limit: u64,
 }
 
+/// The process's peak committed private memory and peak working set, for
+/// the startup phase line: two counters, no walk of the working set. `None`
+/// where the system does not report them.
+fn peak_memory() -> Option<(u64, u64)> {
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    let mut c = PROCESS_MEMORY_COUNTERS {
+        cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: our own process and a sized structure.
+    let filled = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, c.cb) } != 0;
+    filled.then_some((c.PeakPagefileUsage as u64, c.PeakWorkingSetSize as u64))
+}
+
 impl SystemCommit {
     fn sample() -> Option<Self> {
         use windows_sys::Win32::System::ProcessStatus::{K32GetPerformanceInfo, PERFORMANCE_INFORMATION};
@@ -1294,8 +1309,8 @@ fn listed() {
     HOLD.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("mindfuckery-pipelines-listed".into()).spawn(move || {
         let began = Instant::now();
-        let bytes = super::created::container_bytes();
-        let mut stored = super::created::ListedShaders::new(&bytes);
+        let catalog = super::created::shader_catalog();
+        let mut stored = super::created::ListedShaders::new(catalog.bytes());
         let with_variant = super::created::quads();
         let drawn = (mode == ListedMode::Drawn).then(super::created::drawn);
         let [mut queued, mut variants, mut without_shader, mut skipped] = [0u64; 4];
@@ -1326,7 +1341,10 @@ fn listed() {
                 variants += 1;
             }
         });
+        let (peak_private, peak_working) = peak_memory().unwrap_or((0, 0));
         tracing::info!(
+            catalog_bytes = catalog.len() as u64,
+            catalog_mmap = catalog.mapped(),
             listed = queued + without_shader + skipped,
             queued,
             quad_mask_variants = variants,
@@ -1334,6 +1352,8 @@ fn listed() {
             not_drawn_last_run = skipped,
             mode = ?mode,
             ms = began.elapsed().as_millis() as u64,
+            peak_private_mib = peak_private >> 20,
+            peak_working_mib = peak_working >> 20,
             "pipelines: those of the title's creations in earlier runs are queued"
         );
         LISTED_QUEUED.store(true, Ordering::Relaxed);

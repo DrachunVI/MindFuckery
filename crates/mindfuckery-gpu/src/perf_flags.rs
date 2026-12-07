@@ -69,6 +69,26 @@ pub(crate) fn opt_feed_unlocked() -> bool {
     )
 }
 
+#[inline]
+pub(crate) fn opt_early_copy_flush() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(
+        &ON,
+        "MINDFUCKERY_EARLY_COPY_FLUSH",
+        "early copy-queue submission & immediate copy_fence signal",
+    )
+}
+
+#[inline]
+pub(crate) fn opt_async_submit() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(
+        &ON,
+        "MINDFUCKERY_ASYNC_SUBMIT",
+        "async strict-FIFO larp-queue submission worker",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::flag_on;

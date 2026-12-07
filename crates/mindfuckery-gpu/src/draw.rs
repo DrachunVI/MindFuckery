@@ -507,6 +507,10 @@ pub(crate) struct State {
     /// the copy, the address and bytes asked): a draw that records nothing
     /// again still notes its use of each ([`crate::shadow::Shadow::used_by`]).
     input_copies: Vec<(bool, std::sync::Arc<crate::shadow::Shadow>, u64, u64)>,
+    /// Host pipelines already noted on `kept_pipelines_list` (avoids repeated
+    /// `used_pipeline` + `keep` mutex locks on repeat PSO binds in one list).
+    kept_pipelines_list: u64,
+    kept_pipelines: crate::host::FastSet<usize>,
 }
 
 /// What a recording of the vertex buffers or the index buffer on a host list
@@ -1030,17 +1034,55 @@ impl Reads<'_> {
 /// The view table a root parameter has, as the title last bound it there:
 /// its address, what describes it, and its list if it is a transient table
 /// (a persistent table's is the state's, [`State::persistent`]).
+/// Keeps a small 4-way history of recent layouts at this slot so alternating
+/// between 2–4 transient layouts preserves `from_before` carry hits.
 #[derive(Default)]
 struct SlotTable {
     table: u64,
     described: Described,
     built: Box<Built>,
+    /// Pointer-swapped with `built` (8 B swap instead of moving `Built`).
+    #[allow(clippy::vec_box)]
+    history: Vec<Box<Built>>,
+    next_evict: u8,
 }
 
 impl SlotTable {
     fn forget(&mut self) {
         self.table = 0;
         self.described = Described::None;
+        self.built.reuse();
+        self.built.layout = 0;
+        for h in &mut self.history {
+            h.reuse();
+            h.layout = 0;
+        }
+        self.next_evict = 0;
+    }
+
+    fn select_layout(&mut self, layout: u64) {
+        if self.built.layout == layout {
+            self.built.prior = self.built.made;
+            self.built.made = false;
+            return;
+        }
+        if let Some(pos) = self.history.iter().position(|h| h.made && h.layout == layout) {
+            std::mem::swap(&mut self.built, &mut self.history[pos]);
+            self.built.prior = true;
+            self.built.made = false;
+            return;
+        }
+        if self.built.made && self.built.layout != 0 {
+            if self.history.len() < 4 {
+                let old = std::mem::take(&mut self.built);
+                self.history.push(old);
+            } else {
+                let victim = (self.next_evict as usize) & 3;
+                self.next_evict = self.next_evict.wrapping_add(1);
+                std::mem::swap(&mut self.built, &mut self.history[victim]);
+            }
+        }
+        self.built.prior = false;
         self.built.made = false;
     }
 }
@@ -2168,6 +2210,8 @@ impl State {
             input_vertex,
             input_index,
             input_copies,
+            kept_pipelines_list,
+            kept_pipelines,
         } = self;
         for &(heap, first, n) in dynamic.iter() {
             crate::descriptor::release_dynamic(heap, first, n);
@@ -2228,6 +2272,8 @@ impl State {
         *input_vertex = None;
         *input_index = None;
         input_copies.clear();
+        *kept_pipelines_list = 0;
+        kept_pipelines.clear();
     }
 
     /// Estimated retained allocation bytes after `clear`, including nested
@@ -2514,9 +2560,8 @@ impl State {
         }
         let at = &mut slots[s];
         if let Some(layout) = crate::tablefill::noted(handle) {
-            // (Whether the list of the fill before stands: a build from it.)
-            at.built.prior = at.built.made;
-            (at.table, at.described, at.built.made) = (handle, Described::Transient(layout), false);
+            at.select_layout(layout);
+            (at.table, at.described) = (handle, Described::Transient(layout));
         } else if at.table != handle || at.described == Described::None {
             (at.table, at.described, at.built.made) = (handle, crate::tablefill::unfilled(handle), false);
         }
@@ -3135,6 +3180,7 @@ impl State {
         // to this list while binding this draw/dispatch (zero TLS traffic when off).
         let _memo = crate::descriptor::host::copy_memo()
             .then(|| crate::descriptor::host::memo_scope(std::ptr::from_ref(list) as usize));
+        let l = &list.list;
         // The pass that gave a depth plane what shaders wrote to its twin
         // (`HostList::twin_out`) left the list with state of its own.
         if list.pass_state_left() {
@@ -3145,7 +3191,6 @@ impl State {
         } else {
             crate::cardzones::mark(list, self.targets_key | 2, || self.targets_name());
         }
-        let l = &list.list;
         CAST_USE.with_borrow_mut(CastUse::clear);
         #[cfg(feature = "diagnostics")]
         self.watch_picks(p, compute);
@@ -3180,14 +3225,22 @@ impl State {
         }
         // By host object: a title pipeline released and another made at its
         // address is another host pipeline (the list keeps the old one).
-        if self.host_pipeline != p.pso.as_raw() as usize {
+        let pso_raw = p.pso.as_raw() as usize;
+        if self.host_pipeline != pso_raw {
             // SAFETY: an open list and a live pipeline.
             unsafe { l.SetPipelineState(&p.pso) };
-            self.host_pipeline = p.pso.as_raw() as usize;
-            list.used_pipeline(&p.name);
-            // The title may release the pipeline before it submits the list.
-            list.keep(&p.pso);
-            list.keep(&p.root);
+            self.host_pipeline = pso_raw;
+            let list_id = list.id();
+            if self.kept_pipelines_list != list_id {
+                self.kept_pipelines_list = list_id;
+                self.kept_pipelines.clear();
+            }
+            if self.kept_pipelines.insert(pso_raw) {
+                list.used_pipeline(&p.name);
+                // The title may release the pipeline before it submits the list.
+                list.keep(&p.pso);
+                list.keep(&p.root);
+            }
         }
         for stage in &p.stages {
             let t = stage.translated();
@@ -3577,9 +3630,7 @@ impl State {
                 return None;
             };
             refresh_root_srv(list, &s, address, size, s.left(address));
-            // SAFETY: a live buffer.
-            let base = unsafe { s.buffer.GetGPUVirtualAddress() };
-            (s.gpu(address), s.gpu(address) - base)
+            (s.gpu(address), s.offset(address))
         };
         match (biased, offset & 15) {
             (true, bias) => Some(gpu - bias),
@@ -4096,6 +4147,10 @@ impl State {
         let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
             once!(
                 pipeline = format_args!("{:#x}", self.pipeline),
+                shader = ?crate::pipeline::compute_shader_hash(self.pipeline as This),
+                frame = crate::frame::current(),
+                dimensions = ?[x, y, z],
+                threads,
                 "dispatch: dropped, no host pipeline"
             );
             DROPPED.fetch_add(1, Ordering::Relaxed);
@@ -5008,6 +5063,10 @@ impl State {
         let (Some(host), Some(index)) = (heap.host(), heap.index(handle)) else {
             return;
         };
+        if heap.samplers() {
+            host.mirror_sampler_fast(index, handle);
+            return;
+        }
         #[cfg(feature = "diagnostics")]
         crate::nullviews::clear();
         if let Some(view) = host.mirror(index, handle, true) {
@@ -5172,9 +5231,24 @@ impl State {
             // is a sampler heap: the table is of the view heap exactly
             // when it lies in it.)
             let Some(first) = heap.index(table) else {
-                for u in &table_plan.used {
-                    if !self.past_host(u, compute) {
-                        self.table_entry(list, u, compute);
+                if let Some(other_heap) = self.heap_of(table)
+                    && let Some(other_host) = other_heap.host()
+                    && other_heap.samplers()
+                {
+                    let limit = other_host.count();
+                    for u in &table_plan.used {
+                        let handle = table + u64::from(u.table_offset_dwords) * 4;
+                        if let Some(index) = other_heap.index(handle)
+                            && index < limit
+                        {
+                            other_host.mirror_sampler_fast(index, handle);
+                        }
+                    }
+                } else {
+                    for u in &table_plan.used {
+                        if !self.past_host(u, compute) {
+                            self.table_entry(list, u, compute);
+                        }
                     }
                 }
                 continue;
@@ -5524,13 +5598,14 @@ impl State {
                 if from_before {
                     built.found[k as usize / 64] |= 1 << (k % 64);
                 }
-                let entry = match title(k).and_then(|_| bytes_word(list, host, handle(k))) {
+                let staged = record.and_then(crate::descriptor::staged_record_from_raw);
+                let entry = match staged.and_then(|r| bytes_word_of(list, host, &r)) {
                     Some(word) => {
                         built.bytes.push(slot);
                         Entry { word, owed: false, lasts: Lasts::List, own: Own::Place }
                     }
                     None => {
-                        self.list_entry(list, title(k), host, heap_key, staged_here, handle(k), entry_kind(e), reads.has(k), kept)?
+                        self.list_entry_with(list, title(k), host, heap_key, staged_here, handle(k), entry_kind(e), reads.has(k), kept, staged, record)?
                     }
                 };
                 changed |= entry.word != built.words[k as usize];
@@ -5881,6 +5956,26 @@ impl State {
         read: bool,
         kept: Option<(Own, u32)>,
     ) -> Option<Entry> {
+        let raw = title.map(|_| unsafe { (handle as *const [u64; 4]).read_unaligned() });
+        let staged = raw.and_then(crate::descriptor::staged_record_from_raw);
+        self.list_entry_with(list, title, host, heap_key, staged_here, handle, kind, read, kept, staged, raw)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn list_entry_with(
+        &mut self,
+        list: &HostList,
+        title: Option<u32>,
+        host: &crate::descriptor::host::HostHeap,
+        heap_key: usize,
+        staged_here: bool,
+        _handle: u64,
+        kind: ResourceType,
+        read: bool,
+        kept: Option<(Own, u32)>,
+        record: Option<crate::descriptor::Record>,
+        raw: Option<[u64; 4]>,
+    ) -> Option<Entry> {
         use crate::descriptor::stage::{self, Found, Got};
         #[cfg(feature = "diagnostics")]
         use crate::descriptor::host::drawstat;
@@ -5908,7 +6003,6 @@ impl State {
             count(null_kind);
             return Some(Entry { word: host.title_null(), owed: false, lasts: Lasts::List, own: Own::None });
         }
-        let record = crate::descriptor::staged_record(handle);
         // Named by the list already, with nothing left to make readable (or
         // nothing to make readable now: the stage does not read it).
         if staged_here
@@ -6010,7 +6104,7 @@ impl State {
                 Got::Gone => None,
             },
             _ => {
-                let view = crate::descriptor::view(handle);
+                let view = raw.and_then(crate::descriptor::view_from_raw);
                 if record.is_some() && view.as_ref().is_some_and(|v| !matches!(v, View::Constant(..))) {
                     count(elsewhere_kind);
                 }
@@ -6467,7 +6561,8 @@ impl State {
 
     fn native_frontend_viewport(&self) -> Option<D3D12_VIEWPORT> {
         let &(width, height) = mindfuckery_core::NATIVE_OUTPUT.get()?;
-        if self.depth != 0 {
+        // The legacy frontend projection workaround targets the 1440p ultrawide modes.
+        if !matches!((width, height), (3440 | 5120, 1440)) || self.depth != 0 {
             return None;
         }
         let [viewport] = self.viewports.as_slice() else {
@@ -6781,7 +6876,7 @@ impl State {
         let parts = based
             .filter(|_| exempt.is_none())
             .zip(host_signature(DISPATCH, crate::indirect::PART_BYTES as u32));
-        let (bounded, at) = {
+        let (bounded, at, split_parts) = {
             args.refresh(list, arguments, len, Ask::sized(Who::Indirect, len));
             if let Some((s, at)) = &counter {
                 s.refresh(list, *at, 4, Ask::sized(Who::Indirect, 4));
@@ -6802,9 +6897,9 @@ impl State {
             let bounded = if parts.is_some() {
                 crate::indirect::bound_split(list, (&args.buffer, offset))
             } else {
-                Some((args.buffer.clone(), offset))
+                Some((args.buffer.clone(), offset, 0))
             };
-            let Some((bounded, at)) = bounded else {
+            let Some((bounded, at, split_parts)) = bounded else {
                 why("not bounded (no clamp, or arguments not 4-byte aligned)");
                 return Prepare::Dropped;
             };
@@ -6826,7 +6921,7 @@ impl State {
             }
             // Where the record is in what the execution reads: in the
             // scratch buffer, or in the host copy itself.
-            (bounded, at)
+            (bounded, at, split_parts)
         };
         let prepared = match kind {
             DRAW | INDEXED => self.prepare(list, kind == INDEXED),
@@ -6879,7 +6974,7 @@ impl State {
         // host copies are kept alive by the list, and the signature is cached.
         unsafe {
             if let Some(((param, dword), signature)) = &parts {
-                for part in 0..crate::indirect::SPLIT {
+                for part in 0..split_parts {
                     list.list.SetComputeRoot32BitConstant(*param, part * crate::indirect::PART, *dword);
                     let at = at + u64::from(part) * crate::indirect::PART_BYTES;
                     list.list.ExecuteIndirect(signature, 1, &bounded, at, None, 0);
@@ -6971,7 +7066,7 @@ fn split_report(frames: f64) {
         "  indirect dispatches of programs that take their first group's number, per frame: {:.1} executed as the \
          title made them ({cpu:.1} bounded by the CPU's caps, {writer:.1} by their writer's groups, {screen:.1} by \
          the screen's tiles, {unread:.1} with no bound read and nothing read that passes the limit); {split:.1} \
-         executed in two parts through our clamp pass ({} programs), by program, most first: {}",
+         executed in parts through our clamp pass ({} programs), by program, most first: {}",
         cpu + writer + screen + unread,
         by.len(),
         most.join(", "),
@@ -7108,9 +7203,14 @@ fn entry_kind(entry: u32) -> ResourceType {
 /// stands while the list does. None for any other record, and for bytes the
 /// heap view does not show on 16 bytes (or with no heap view): that entry
 /// is a view like any other.
+#[allow(dead_code)]
 fn bytes_word(list: &HostList, host: &crate::descriptor::host::HostHeap, handle: u64) -> Option<u32> {
     let r = crate::descriptor::staged_record(handle)?;
-    let (at, len) = crate::descriptor::stage::carried_bytes(&r)?;
+    bytes_word_of(list, host, &r)
+}
+
+fn bytes_word_of(list: &HostList, host: &crate::descriptor::host::HostHeap, r: &crate::descriptor::Record) -> Option<u32> {
+    let (at, len) = crate::descriptor::stage::carried_bytes(r)?;
     let units = host.heap_view(at, len)?;
     let copy = crate::heapfeed::copy_holding(at, u64::from(len))?;
     copy.refresh(list, at, u64::from(len), Ask::sized(Who::TableSrv, u64::from(len)));
@@ -7127,7 +7227,34 @@ fn walked(entry: u32, found: &Entry) -> u32 {
         | (found.lasts as u32) << LASTS_SHIFT
 }
 
+const BUILT_KEEP_BYTES: usize = 4 << 10;
+
+fn reuse_built_vec<T>(v: &mut Vec<T>) {
+    if v.capacity().saturating_mul(std::mem::size_of::<T>()) > BUILT_KEEP_BYTES {
+        *v = Vec::new();
+    } else {
+        v.clear();
+    }
+}
+
 impl Built {
+    /// Empties the built list and drops oversized per-vector capacities so
+    /// idle command lists do not retain megabytes of descriptor-table scratch.
+    fn reuse(&mut self) {
+        self.made = false;
+        self.prior = false;
+        self.owed = 0;
+        reuse_built_vec(&mut self.entries);
+        reuse_built_vec(&mut self.owing);
+        reuse_built_vec(&mut self.at);
+        reuse_built_vec(&mut self.words);
+        reuse_built_vec(&mut self.bytes);
+        reuse_built_vec(&mut self.records);
+        reuse_built_vec(&mut self.before);
+        reuse_built_vec(&mut self.before_bytes);
+        reuse_built_vec(&mut self.found);
+    }
+
     fn retained_bytes(&self) -> usize {
         retained_vec_bytes(&self.entries)
             + retained_vec_bytes(&self.owing)
@@ -7613,6 +7740,70 @@ mod retained_capacity_tests {
             + retained_vec_bytes(&state.table_slots[0])
             + nested_bytes;
         assert!(state.retained_bytes() >= expected);
+    }
+}
+
+#[cfg(test)]
+mod slot_table_tests {
+    use super::SlotTable;
+
+    #[test]
+    fn slot_table_history_preserves_prior_and_forgets_cleanly() {
+        let mut slot = SlotTable::default();
+
+        // Populate 5 distinct layouts (1 current + 4 in history).
+        for layout in 1..=5u64 {
+            slot.select_layout(layout);
+            assert!(!slot.built.prior, "first visit to layout {layout} has no prior");
+            slot.built.layout = layout;
+            slot.built.made = true;
+        }
+        assert_eq!(slot.history.len(), 4);
+
+        // Revisiting any of the 4 cached layouts restores `prior = true` with matching layout.
+        for layout in [1u64, 3, 2, 4, 5] {
+            slot.select_layout(layout);
+            assert!(slot.built.prior, "revisiting cached layout {layout} should hit history");
+            assert_eq!(slot.built.layout, layout);
+            slot.built.made = true;
+        }
+
+        // Adding a 6th layout evicts the round-robin victim (slot 0) and starts with `prior = false`.
+        let evicted = slot.history[0].layout;
+        slot.select_layout(6);
+        assert!(!slot.built.prior);
+        slot.built.layout = 6;
+        slot.built.made = true;
+        assert_eq!(slot.history.len(), 4);
+        assert!(
+            !slot.history.iter().any(|h| h.layout == evicted),
+            "evicted layout {evicted} must no longer be in history"
+        );
+
+        // Revisiting the evicted layout must miss (`prior = false`) and advance round-robin to slot 1.
+        let second_evicted = slot.history[1].layout;
+        slot.select_layout(evicted);
+        assert!(!slot.built.prior, "revisiting evicted layout {evicted} must be a miss");
+        slot.built.layout = evicted;
+        slot.built.made = true;
+        assert!(
+            !slot.history.iter().any(|h| h.layout == second_evicted),
+            "round-robin eviction must advance to the next history slot ({second_evicted})"
+        );
+        slot.select_layout(second_evicted);
+        assert!(
+            !slot.built.prior,
+            "revisiting second evicted layout {second_evicted} must also be a miss"
+        );
+
+        // `forget()` resets both active and historical entries so no stale prior survives.
+        slot.forget();
+        assert!(!slot.built.made);
+        assert_eq!(slot.built.layout, 0);
+        for layout in 1..=6u64 {
+            slot.select_layout(layout);
+            assert!(!slot.built.prior, "after forget(), layout {layout} must not report prior");
+        }
     }
 }
 

@@ -69,6 +69,7 @@ debug = "line-tables-only"
 # Across crates: every title call enters `mindfuckery-hle` and crosses into
 # `mindfuckery-gpu`, and without this nothing is inlined over that line.
 lto = "thin"
+strip = "symbols"
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p mindfuckery --features diagnostics`),

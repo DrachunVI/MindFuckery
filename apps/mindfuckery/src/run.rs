@@ -194,10 +194,13 @@ pub fn run(
     mindfuckery_hle::modules::placement::start();
     // The settings file before the hooks that read it.
     mindfuckery_hle::settings::load(mindfuckery_hle::runtime::title().settings_file());
-    if let Some(res) = mindfuckery_hle::settings::requested_resolution() {
+    let output = mindfuckery_hle::settings::requested_resolution();
+    let output_5k = output == Some(mindfuckery_game::settings::OUTPUT_5K);
+    if let Some(res) = output {
         let series_s = matches!(console, Console::SeriesS);
-        if matches!(res, (3440, 1440) | (5120, 1440)) {
-            let legacy = if mindfuckery_hle::modules::d3d12x::virtual_hud() {
+        let ultrawide = matches!(res, (3440, 1440) | (5120, 1440));
+        if output_5k || ultrawide {
+            let legacy = if ultrawide && mindfuckery_hle::modules::d3d12x::virtual_hud() {
                 anyhow::ensure!(!series_s, "experimental virtual HUD requires Series X");
                 let size = mindfuckery_hle::modules::d3d12x::selected_virtual_size(res)
                     .context("HUD dimensions exceed supported texture limits")?;
@@ -207,9 +210,13 @@ pub fn run(
                 (3840, 2160)
             };
             // SAFETY: the mapped image is live and no title thread has started.
-            unsafe { crate::hooks::ultrawide_output(&hash, image.base(), series_s, res, legacy)? };
-            let _ = mindfuckery_core::NATIVE_OUTPUT.set(res);
-            println!("resolution     native SDR display mode {}x{}", res.0, res.1);
+            unsafe { crate::hooks::native_output(&hash, image.base(), series_s, res, legacy)? };
+            if output_5k {
+                crate::output::install_5k(&hash, image.base(), series_s)?;
+                println!("resolution     installed the game's 5120x2880 startup mode");
+            }
+            anyhow::ensure!(*mindfuckery_core::NATIVE_OUTPUT.get_or_init(|| res) == res, "conflicting native output sizes");
+            println!("resolution     {}x{} in the title's SDR display mode table", res.0, res.1);
         } else {
             crate::hooks::ui_pool_for_resolution(&hash, image.base(), series_s, res);
         }
@@ -230,7 +237,8 @@ pub fn run(
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::audio_mix_unlock(&hash, image.base());
-    crate::hooks::capacities(&hash, image.base());
+    let capacities_ready = crate::hooks::capacities(&hash, image.base());
+    anyhow::ensure!(!output_5k || capacities_ready, "5120x2880 requires the enlarged graphics heaps");
     crate::pieces::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::stream_pager(&hash, image.base(), stream_budget.map(|mb| mb << 20)).map_err(anyhow::Error::msg)?;
     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
@@ -242,7 +250,7 @@ pub fn run(
     crate::hooks::descriptor_tables(&hash, image.base());
     crate::hooks::wcheap_final(&hash, image.base());
     dlss(&hash, &image)?;
-    if mindfuckery_hle::modules::d3d12x::virtual_hud()
+    if crate::hud_virtual::stage_address().is_some()
         && let Some(mode) = mindfuckery_game::hooks::hooks(&hash).and_then(|hooks| hooks.upscaler_mode)
         && let Some(&output) = mindfuckery_core::NATIVE_OUTPUT.get()
         && crate::hooks::frame_reset_for_hud(image.base(), &mode)
@@ -251,7 +259,8 @@ pub fn run(
     }
     crate::hooks::view_pool_free(&hash, image.base());
     crate::hooks::stream_band_choice(&hash, image.base());
-    crate::hooks::settings(&hash, image.base());
+    let settings_ready = crate::hooks::settings(&hash, image.base());
+    anyhow::ensure!(!output_5k || settings_ready, "5120x2880 requires the title's settings apply hook");
     crate::hooks::first_person(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     // The mouse on the world map (build 1.0.2.1 only), before the title runs.
