@@ -1,0 +1,46 @@
+[package]
+name = "mindfuckery"
+description = "Command-line front end: inspect, census, convert, run."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mindfuckery-core.workspace = true
+mindfuckery-pe.workspace = true
+mindfuckery-loader.workspace = true
+mindfuckery-hle.workspace = true
+mindfuckery-shader = { workspace = true, features = ["host"] }
+mindfuckery-game.workspace = true
+mindfuckery-launcher.workspace = true
+anyhow.workspace = true
+blake3.workspace = true
+iced-x86.workspace = true
+memchr.workspace = true
+clap.workspace = true
+walkdir.workspace = true
+mindfuckery-tracy.workspace = true
+tracing.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_SystemInformation"] }
+
+[features]
+# Debug-level logs and the debugging switches (frame capture, stack dumps,
+# the host debug layer, scripted keys). Off in a plain release build.
+diagnostics = [
+    "mindfuckery-core/diagnostics",
+    "mindfuckery-hle/diagnostics",
+    "mindfuckery-loader/diagnostics",
+    "mindfuckery-shader/diagnostics",
+]
+# A Tracy profiler client (`mindfuckery-tracy`): zones, frame marks, plots and
+# thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
+# release and diag builds.
+tracy = ["mindfuckery-tracy/tracy"]
+# NVIDIA's Aftermath on Windows (`mindfuckery-gpu` `aftermath.rs`, `MINDFUCKERY_AFTERMATH`): built only
+# when asked for (`--features aftermath`).
+aftermath = ["mindfuckery-hle/aftermath"]
+
+[lints]
+workspace = true
