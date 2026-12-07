@@ -23,6 +23,26 @@ fn flag_on(value: Option<&std::ffi::OsStr>) -> bool {
         .is_none_or(|v| v != "0" && !v.eq_ignore_ascii_case("off"))
 }
 
+/// Whether an opt-in flag's value turns its path on: only `1` / `on` /
+/// `true` / `yes` does; unset and anything else leave it off.
+fn flag_in(value: Option<&std::ffi::OsStr>) -> bool {
+    value
+        .and_then(|v| v.to_str())
+        .map(str::trim)
+        .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+}
+
+/// An opt-in variant of [`env_bool`] for paths that are off until asked
+/// for: `<FLAG>=1` (or `on`/`true`/`yes`) turns the path on.
+#[inline]
+pub(crate) fn env_opt_in(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
+    *cell.get_or_init(|| {
+        let on = flag_in(std::env::var_os(var).as_deref());
+        tracing::info!(on, "perf: {label} ({var})");
+        on
+    })
+}
+
 #[inline]
 pub(crate) fn fast_heap_tables() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -72,7 +92,7 @@ pub(crate) fn opt_feed_unlocked() -> bool {
 #[inline]
 pub(crate) fn opt_early_copy_flush() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(
+    env_opt_in(
         &ON,
         "MINDFUCKERY_EARLY_COPY_FLUSH",
         "early copy-queue submission & immediate copy_fence signal",
@@ -82,7 +102,7 @@ pub(crate) fn opt_early_copy_flush() -> bool {
 #[inline]
 pub(crate) fn opt_async_submit() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(
+    env_opt_in(
         &ON,
         "MINDFUCKERY_ASYNC_SUBMIT",
         "async strict-FIFO larp-queue submission worker",
