@@ -152,6 +152,9 @@ mod sampler {
         /// The minute's times copied out for the lows' sort, kept between
         /// sorts so no allocation is made per refresh.
         scratch: Vec<f32>,
+        /// The processor's idle and kernel+user times at the last slow
+        /// rows ([`cpu_busy`]).
+        cpu: Option<(u64, u64)>,
     }
 
     static SAMPLER: Mutex<Option<Sampler>> = Mutex::new(None);
@@ -183,6 +186,7 @@ mod sampler {
                 presents: VecDeque::with_capacity(PRESENT_SAMPLES + 1),
                 slow: None,
                 scratch: Vec::new(),
+                cpu: None,
             });
         }
         let s = held.as_mut().expect("made above");
@@ -451,6 +455,33 @@ mod sampler {
             Panel { columns: COLUMNS, rows }
         }
 
+        /// The processor's busy share (percent) since the last call, from
+        /// `GetSystemTimes`; `None` on the first call or a failed query.
+        fn cpu_busy(&mut self) -> Option<f32> {
+            use windows_sys::Win32::Foundation::FILETIME;
+            use windows_sys::Win32::System::Threading::GetSystemTimes;
+            let mut idle = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            // SAFETY: three FILETIMEs the call fills.
+            let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0;
+            if !ok {
+                return None;
+            }
+            let at = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+            let now = (at(idle), at(kernel) + at(user));
+            let busy = match self.cpu {
+                Some((pi, pk)) if pk > pi => {
+                    let d_idle = now.0.saturating_sub(pi);
+                    let d_total = now.1.saturating_sub(pk);
+                    (d_total > 0).then(|| (1.0 - d_idle as f64 / d_total as f64) * 100.0)
+                }
+                _ => None,
+            };
+            self.cpu = Some(now);
+            busy.map(|b| b as f32)
+        }
+
         /// The rows made once a second ([`SLOW`]): the last minute's lows
         /// (their sort is the panel's heaviest step, over `scratch` so no
         /// allocation is made per refresh), the card's last second and the
@@ -486,6 +517,13 @@ mod sampler {
                     tone = Tone::Fixed;
                 }
                 rows.push(line(at, "GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), tone));
+            }
+            // The PC's processor busy over the interval since the last slow
+            // rows, from `GetSystemTimes` (kernel time holds idle, so busy
+            // is the rest of kernel plus user).
+            if let Some(busy) = self.cpu_busy() {
+                let tone = if busy >= 99.0 { Tone::Fixed } else { graded(Tone::Value, 90.0, busy) };
+                rows.push(line(at, "CPU", format!("{busy:.0}%"), tone));
             }
             // Memory: the process's private memory in the PC's physical
             // memory (`crate::host::private_resident`), against the PC's
