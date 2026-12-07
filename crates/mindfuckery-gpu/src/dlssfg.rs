@@ -1666,10 +1666,8 @@ fn evaluate(list: &ID3D12GraphicsCommandList, e: &Evaluation, index: u32) -> u32
     // gives it to its shaders: twice it, with y down, over the size.
     map.set_f32(c"DLSSG.JitterOffsetX", 2.0 * inputs.jitter[0] / width);
     map.set_f32(c"DLSSG.JitterOffsetY", -2.0 * inputs.jitter[1] / height);
-    // As the Streamline path's constants: the title's scale over the
-    // vectors' size, motion vectors in normalised screen space.
-    map.set_f32(c"DLSSG.MvecScaleX", scale(inputs.vectors_scale[0]) / inputs.vectors_size[0].max(1) as f32);
-    map.set_f32(c"DLSSG.MvecScaleY", scale(inputs.vectors_scale[1]) / inputs.vectors_size[1].max(1) as f32);
+    map.set_f32(c"DLSSG.MvecScaleX", scale(inputs.vectors_scale[0]));
+    map.set_f32(c"DLSSG.MvecScaleY", scale(inputs.vectors_scale[1]));
     map.set_f32(c"DLSSG.CameraPinholeOffsetX", 0.0);
     map.set_f32(c"DLSSG.CameraPinholeOffsetY", 0.0);
     for (names, v) in [
