@@ -24,21 +24,21 @@ Console titles expect a 16 GB **Unified Memory Architecture (UMA)** where CPU an
 
 ### 3. How do I go Fullscreen?
 - Press **`Alt + Enter`** at any time in-game to toggle Borderless Fullscreen.
-- Or, in Enhanced `mindfuckery.exe`, add `$env:MINDFUCKERY_DISPLAY_MODE = 'borderless'` inside `MindFuckery\bin\launch.ps1` to start in Borderless Fullscreen automatically every time.
+- Or, in `mindfuckery.exe`, add `$env:MINDFUCKERY_DISPLAY_MODE = 'borderless'` inside `MindFuckery\bin\launch.ps1` to start in Borderless Fullscreen automatically every time.
 
 ---
 
 ### 4. I don't see `series-s.cmd`, `series-x.cmd`, or `configure.cmd`!
 Two possibilities:
 1. **Windows hides file extensions by default:** Look for files simply named **`configure`**, **`series-s`**, and **`series-x`** (with gear/command icons) in your `MindFuckery\` folder.
-2. **You downloaded only the GitHub source ZIP or standalone `mindfuckery.exe`:** GitHub only hosts the open-source `mindfuckery` code and `mindfuckery.exe` binary. You must extract the base MindFuckery runtime folder first (which contains `configure`, `series-s`, `series-x`, `bin\dlss`, `bin\fsr`, and `bin\shader-replace`), then place the Enhanced `mindfuckery.exe` inside **`MindFuckery\bin\`**.
+2. **You downloaded only the GitHub source ZIP or standalone `mindfuckery.exe`:** GitHub only hosts the open-source `mindfuckery` code and `mindfuckery.exe` binary. You must extract the base MindFuckery runtime folder first (which contains `configure`, `series-s`, `series-x`, `bin\dlss`, `bin\fsr`, and `bin\shader-replace`), then place the `mindfuckery.exe` inside **`MindFuckery\bin\`**.
 
 ---
 
 ### 5. Do I still need NVIDIA Profile Inspector? Why did Profile Inspector not stop my crashes?
-- **With Enhanced `mindfuckery.exe`:** **No** — just run `& "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 4095` (`2048` on 8 GB GPUs) once from an **Administrator PowerShell**.
+- **With this build:** **No** — just run `& "C:\path\to\MindFuckery\bin\mindfuckery.exe" nv-profile --mb 4095` (`2048` on 8 GB GPUs) once from an **Administrator PowerShell**.
 - **Why manual Profile Inspector failed for many people:** Early guides copied from older builds told users to add `victory.exe` in step 10 instead of **`mindfuckery.exe`**! Because the executable is named **`mindfuckery.exe`**, adding `victory.exe` leaves `mindfuckery.exe` at the default 512 MiB heap (our startup `[advisor]` warns you if `mindfuckery.exe` is still at 512 MiB).
-- **Manual NVIDIA Profile Inspector steps (if using stock `mindfuckery.exe`):**
+- **Manual NVIDIA Profile Inspector steps (if your build has no `nv-profile`):**
   1. Open `nvidiaProfileInspector.exe`, click **Create new profile** (sun/star icon), name it `mindfuckery`.
   2. Enable the **Show unknown settings** filter icon (top bar) so hidden driver hex keys appear.
   3. Find **`0x001ABC0F`** and set it to **`0x80000000`** (2 GB, for 12 GB+ GPUs) or **`0x40000000`** (1 GB, for 8–10 GB GPUs).
@@ -66,6 +66,5 @@ Two possibilities:
 ---
 
 ### 8. Where did the source code come from, and what if I don't trust prebuilt `.exe` files?
-- The original `src.zip` (`commit 1c2a608`, `GPL-3.0-or-later`) was published by CNF in Fluxer announcements.
-- The [`stock-original`](https://github.com/DrachunVI/MindFuckery/tree/stock-original) branch is the **exact, unmodified** source archive.
-- Every single line added in our Enhanced Fork (`main`) is public and auditable via GitHub commit diffs. If you never run prebuilt `.exe` binaries from the internet (good security practice!), simply install Rust + Visual Studio C++ Build Tools + Windows SDK and run `cargo build --release -p mindfuckery` yourself.
+- This repository is a community fork: the base is [VIctory](https://github.com/Marvisak/VIctory) (`GPL-3.0-or-later`), with upstream fixes and performance work ported from [larp](https://github.com/gamingwithhomie/larp) (`GPL-3.0-or-later`). Everything is public and auditable in the commit history.
+- If you never run prebuilt `.exe` binaries from the internet (good security practice!), simply install Rust + Visual Studio C++ Build Tools + Windows SDK and run `cargo build --release -p mindfuckery` yourself.

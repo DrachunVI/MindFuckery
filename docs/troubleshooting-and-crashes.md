@@ -9,7 +9,7 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
 | Exit Code (Decimal) | Hex Code | Meaning | Primary Fix |
 |---|---|---|---|
 | **`-2005270523`** | `0x887A0005` | `DXGI_ERROR_DEVICE_REMOVED` (GPU hung / driver reset) | **NVIDIA:** Run `mindfuckery.exe nv-profile --mb 4095` (or `2048`/`1024`) as Admin.<br>**AMD / Low VRAM:** Use `series-s.cmd`, lower `stream_budget`, delete `MindFuckery\cache`. |
-| **`-1073741819`** | `0xC0000005` | Access Violation (most common during shader compile on **AMD RX 9060 XT / 9070 / 9070 XT**) | Update to **Enhanced v2+** (`SHA-256: 19FC9199...`), **delete `MindFuckery\cache`**, and relaunch. |
+| **`-1073741819`** | `0xC0000005` | Access Violation (most common during shader compile on **AMD RX 9060 XT / 9070 / 9070 XT**) | Use the latest `mindfuckery.exe`, **delete `MindFuckery\cache`**, and relaunch. |
 | **`-1073740791`** | `0xC0000409` | Intentional abort (`WaterTarget: no host copy of the texture; stopping`) | **Laptops/Dual-GPU:** Force `MindFuckery\bin\mindfuckery.exe` to **High Performance GPU** in Windows Graphics Settings.<br>**8 GB GPUs:** Use `series-s.cmd` and set `stream_budget = 2500` in `options.ini`. |
 | **`-2147483645`** | `0x80000003` | Engine breakpoint / assertion (`int3`) | Check the `+0x...` offset in `MindFuckery\data\7952987A\crashes.log` against **Section 3** below! (Usually missing `ttdb_graphics.ttpf` or custom `resolution` in `settings.ini`). |
 
@@ -41,7 +41,7 @@ Use this guide to diagnose any startup error, exit code, or mid-game crash in se
   1. When a buffer's `getDimensions` size query shared a uniform heap handle with the buffer's loads.
   2. When compiling pixel shader `cad3ecfdcdcf2a7d` (breakable-glass alpha prepass).
 - **Fix:**
-  1. Download the latest **`mindfuckery.exe`** from [`v2026.12.05-enhanced-v2`](https://github.com/DrachunVI/MindFuckery/releases/tag/v2026.12.05-enhanced-v2) (or newer) and place it in `MindFuckery\bin\mindfuckery.exe`.
+  1. Use the latest **`mindfuckery.exe`** and place it in `MindFuckery\bin\mindfuckery.exe`.
   2. **Delete the entire `MindFuckery\cache` folder** (mandatory — otherwise previously cached DXIL before the translator fix will still be fed to `amdxc64.dll`!).
   3. Launch `series-s.cmd`.
   4. If a specific new shader hash still faults on an experimental AMD driver, you can skip it via `$env:MINDFUCKERY_LEAVE_OUT = '<16-char-hex-hash>'`.
@@ -116,12 +116,12 @@ Match the **`+0x...`** offset after `dll` to the table below:
 
 - **Controller / Keyboard / Mouse Doesn't Respond at Title Screen:**
   - Wait for the pipeline compilation counter at the top of the screen to finish! Input is intentionally held until all queued pipelines finish compiling.
-  - If a controller still doesn't respond afterward, close **Steam** (Steam Input hijacks controllers) and **DS4Windows** (not needed — DualSense & DS4 work natively in Enhanced `mindfuckery.exe`).
+  - If a controller still doesn't respond afterward, close **Steam** (Steam Input hijacks controllers) and **DS4Windows** (not needed — DualSense & DS4 work natively in `mindfuckery.exe`).
 - **1440p Monitor Shows a White Picture When Pressing `Alt+Enter` on `series-x.cmd`:**
   - Known quirk when stretching a `3840x2160` Series X swapchain via `Alt+Enter` on certain `2560x1440` displays (opening the pause menu temporarily restores it).
   - **Workaround:** Play in the normal window (Windows DWM scales it cleanly without white-out), use a third-party borderless window utility (e.g. Borderless Gaming), or run `series-s.cmd`.
 - **Missing Voices / Audio During Phone Calls:**
-  - **Fixed in [`v2026.12.05-enhanced-v5`](https://github.com/DrachunVI/MindFuckery/releases/latest)+** — ported full `DECODE_CONVERT_OPUS` and `CONVERT_PCM` sample-rate conversion (`xapu.dll`) along with XMA2 overlap-buffer carry/resume (`acphal.dll` / `mindfuckery-formats`). Replace `MindFuckery\bin\mindfuckery.exe` with the latest release.
+  - **Fixed** — ported full `DECODE_CONVERT_OPUS` and `CONVERT_PCM` sample-rate conversion (`xapu.dll`) along with XMA2 overlap-buffer carry/resume (`acphal.dll` / `mindfuckery-formats`). Replace `MindFuckery\bin\mindfuckery.exe` with the latest release.
   - *(Note: if the caller icon or subtitles shimmer/flicker while FSR Frame Generation is enabled, try toggling **Frame Generation: Off** in `F1`.)*
 - **Windows Defender Flagging `mindfuckery.exe` / `mindfuckery.zip`:**
   - False positive: `mindfuckery.exe` is an unsigned Rust compatibility layer that maps and patches an Xbox PE executable in memory, which triggers generic heuristic detections. Full GPL-3.0 source is in this repository if you prefer to audit and run `cargo build --release -p mindfuckery` yourself.
@@ -131,7 +131,7 @@ Match the **`+0x...`** offset after `dll` to the table below:
   - Use the **Linux/Proton release zip** and the `linux/` scripts inside it (see `README-LINUX.txt` in the zip) — do not use `configure.cmd`/`series-x.cmd` on Linux (Windows PowerShell wrappers). Scripts are LF; if an old zip gives `env: 'bash\r'`, re-download the current zip.
   - Black world/models but UI fine on Linux = Wine's stub `d3dcompiler_47.dll`: run `linux/setup.sh` (installs Microsoft's real one) or `winetricks -q d3dcompiler_47`.
 - **`controls.ini` Seems Ignored / Wrong Keys:**
-  - The log (`logs\play.log`) now tells you exactly: search `controls.ini` — either `loaded custom controls.ini path=... entries=N` or `no controls.ini found (default keybinds in use)` listing every path searched. Put `controls.ini` next to `options.ini` (the `MindFuckery\` folder root), or set `MINDFUCKERY_CONTROLS_INI` to its full path. In-game, **F1 → Controls** (v1.1.3+) edits and saves it live.
+  - The log (`logs\play.log`) now tells you exactly: search `controls.ini` — either `loaded custom controls.ini path=... entries=N` or `no controls.ini found (default keybinds in use)` listing every path searched. Put `controls.ini` next to `options.ini` (the `MindFuckery\` folder root), or set `MINDFUCKERY_CONTROLS_INI` to its full path. In-game, **F1 → Controls** edits and saves it live.
 - **Pipelines Compile Again on Every Launch (Same Version):**
   - Check the release's **Shader/pipeline cache** label first (NONE updates never recompile). If it still recompiles: (1) you are launching from a different folder than last time — `cache\` lives in the `MindFuckery\` folder, so don't alternate between two extracts; (2) something deletes `cache\` (antivirus cleanup, extracting updates over the folder with "delete extra files"); (3) you updated across a FULL-cache release. Copy `cache\` + `data\` + `game-dir.txt` when moving folders.
 - **Stuck in First-Person View After an Update:**
@@ -139,7 +139,7 @@ Match the **`+0x...`** offset after `dll` to the table below:
 - **Pixelated / Blocky Shadows (Worse Above 1080p):**
   - Try in order: in-game RT Local Shadows on **Low**, `series-s.cmd` (its shadow setup differs), and F1 *Texture detail* at full. If the blocks appear only while pipelines are still compiling at launch and clear after a minute, that's pipeline warm-up, not settings. Still blocky afterwards? Attach `zip-logs` — we need the first `refused`/`dropped` lines.
 - **Stutter Every Few Seconds (Good Average FPS):**
-  - Launch with `MINDFUCKERY_PIPELINE_WAIT_MS=8` (new shaders stop hitching the frame), keep the Windows pagefile on an SSD with room, and try Frame Generation **Off** to compare (FG adds latency; if it feels worse with FG on, say so in the report — pacing data is in the F3 panel). v1.1.3 also reduces CPU overhead (#185) — check you're current.
+  - Launch with `MINDFUCKERY_PIPELINE_WAIT_MS=8` (new shaders stop hitching the frame), keep the Windows pagefile on an SSD with room, and try Frame Generation **Off** to compare (FG adds latency; if it feels worse with FG on, say so in the report — pacing data is in the F3 panel).
 
 ---
 

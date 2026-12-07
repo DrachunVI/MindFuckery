@@ -14,7 +14,7 @@ To run the game, you need **two things**:
 > **Do not run `mindfuckery.exe` in an empty folder!**
 > Downloading *only* `mindfuckery.exe` from GitHub Releases without the base MindFuckery folder structure will fail immediately with:
 > `Error: no replacement shaders: none of these folders exists: ...\shader-replace`
-> Always extract the base MindFuckery package first, then copy the enhanced `mindfuckery.exe` into `MindFuckery\bin\mindfuckery.exe` (overwriting the existing file).
+> Always extract the base MindFuckery package first, then copy `mindfuckery.exe` into `MindFuckery\bin\mindfuckery.exe` (overwriting the existing file).
 
 Expected `MindFuckery\` folder layout:
 ```text
@@ -28,7 +28,7 @@ MindFuckery\
 ├── mods\                 (optional — drop .dll / .asi trainers here)
 ├── mfg\                  (optional — drop MFGUnlocker winmm.dll here)
 └── bin\
-    ├── mindfuckery.exe          <-- replace this with the Enhanced release binary
+    ├── mindfuckery.exe          <-- replace this with the `mindfuckery.exe` binary
     ├── launch.ps1
     ├── SDL3.dll
     ├── dlss\
@@ -46,7 +46,7 @@ Double-click **`configure.cmd`** inside your `MindFuckery\` folder and select yo
 ### Step 2 — Apply the NVIDIA Shader Heap Fix (NVIDIA GPUs only)
 By default, NVIDIA's D3D12 driver limits the shader heap to **512 MiB**, which causes **`exit -2005270523` (`0x887A0005` Device Removed)** right after the loading screen.
 
-With the Enhanced `mindfuckery.exe`, you **do not** need NVIDIA Profile Inspector. Open **Windows PowerShell as Administrator** and run **one** line (replace the path with your actual `MindFuckery\bin\mindfuckery.exe` path):
+With the `mindfuckery.exe`, you **do not** need NVIDIA Profile Inspector. Open **Windows PowerShell as Administrator** and run **one** line (replace the path with your actual `MindFuckery\bin\mindfuckery.exe` path):
 
 - **For 12 GB+ VRAM cards** (RTX 3060 12GB, 3080 12GB, 3090, 4070+, 5070+, 5080, 5090):
   ```powershell
@@ -120,30 +120,3 @@ Saves are **100% compatible** across Darner, VIctory, FoxHound, and MindFuckery 
 
 ---
 
-## 5. Using `mindfuckery` Inside AmericasLauncher (Optional)
-
-MindFuckery does not require an external launcher, but if you want to build and launch this fork from **AmericasLauncher** (credit to `u/xI_AM_AFRICAx`):
-
-1. Close **AmericasLauncher**.
-2. Open `<AmericasLauncher>\Data\runners.json` in Notepad.
-3. Add a comma `,` after the last `}` entry before the closing `]`, and add:
-   ```json
-   {
-     "id": "mindfuckery",
-     "name": "MindFuckery (Enhanced)",
-     "gitUrl": "https://github.com/DrachunVI/MindFuckery.git",
-     "dependencies": [
-       { "name": "Git", "wingetId": "Git.Git", "check": "command:git" },
-       { "name": "Visual Studio Build Tools (C++)", "wingetId": "Microsoft.VisualStudio.2022.BuildTools", "check": "vsbuildtools" },
-       { "name": "Rust (rustup)", "wingetId": "Rustlang.Rustup", "check": "command:rustup" }
-     ],
-     "buildCommands": [
-       "cargo build --release -p mindfuckery"
-     ],
-     "exe": "target\\release\\mindfuckery.exe",
-     "launchArgs": "run \"{gameExe}\" --execute",
-     "notes": "Community Enhanced MindFuckery fork.",
-     "recommended": {}
-   }
-   ```
-4. Note that when launching outside `MindFuckery\bin\`, you must also point `MINDFUCKERY_SHADER_REPLACE`, `MINDFUCKERY_DLSS_PATH`, and `MINDFUCKERY_FSR_PATH` to the folders from the MindFuckery runtime package.

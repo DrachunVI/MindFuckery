@@ -4,7 +4,7 @@
 
 ## 1. Mouse & Keyboard (`MINDFUCKERY_CONTROLS=auto|mnk|pad`)
 
-Stock `mindfuckery` only supported keyboard-as-gamepad buttons with no mouse input. Our **Enhanced Fork (v2+)** adds Raw Input (`WM_INPUT`) mouse camera look, mouse triggers, scroll-wheel cycling, PC keyboard key-cap prompts, and customizable `controls.ini` keybinds.
+Stock `mindfuckery` only supported keyboard-as-gamepad buttons with no mouse input. mindfuckery adds Raw Input (`WM_INPUT`) mouse camera look, mouse triggers, scroll-wheel cycling, PC keyboard key-cap prompts, and customizable `controls.ini` keybinds.
 
 ### Capturing & Releasing the Mouse
 - In `auto`, an active physical controller takes priority. Keyboard/mouse mapping returns after the last active pad has been idle for 300 ms, or immediately when it disconnects. `mnk` keeps the configured bindings available regardless of past controller input.
@@ -42,7 +42,7 @@ Stock `mindfuckery` only supported keyboard-as-gamepad buttons with no mouse inp
 - **Keyboard driving** (`keyboard_driving = 1` in `controls.ini`, or `MINDFUCKERY_KEYBOARD_DRIVING=1`): in the driver's seat (not aircraft), `W` / `S` are gas / brake, `Shift` / `Ctrl` lean, and the right / left mouse buttons are `LB` / `RB`.
 - **No vehicle camera auto-center** (`vehicle_auto_center = 0`, or `MINDFUCKERY_VEHICLE_AUTO_CENTER=0`): in a vehicle the camera stays where you left it.
 
-Both need build 1.0.2.1 (checked at start) and change nothing when left off.
+Both are off by default and change nothing when left off.
 
 ### Customizing Keybinds & Sensitivity (`controls.ini`)
 `controls.ini` is **optional** (defaults work automatically without creating it). To customize bindings or sensitivity:
@@ -59,7 +59,7 @@ $env:MINDFUCKERY_PROMPTS = 'keys'
 
 ## 2. PlayStation DualSense / DualSense Edge / DualShock 4
 
-Enhanced `mindfuckery.exe` includes **native HID support** over **both USB and Bluetooth** — no third-party remappers needed!
+mindfuckery includes **native HID support** over **both USB and Bluetooth** — no third-party remappers needed!
 
 1. **Close DS4Windows and Steam completely** before launching! Both tools intercept or create virtual Xbox controllers that conflict with native HID polling.
 2. Connect your DualSense or DualShock 4 via USB or Bluetooth and launch `series-s.cmd` or `series-x.cmd`.
@@ -74,7 +74,7 @@ Enhanced `mindfuckery.exe` includes **native HID support** over **both USB and B
 
 ## 3. Native `mods\` Loader & Trainers (WorldSmith / Z-ROX / Kerosene)
 
-Enhanced `mindfuckery.exe` loads `.dll` and `.asi` mods natively at startup — no `xinput1_4.dll` proxy needed:
+mindfuckery loads `.dll` and `.asi` mods natively at startup — no `xinput1_4.dll` proxy needed:
 
 1. Create a **`mods`** folder inside your `MindFuckery\` folder (`MindFuckery\mods\`).
 2. Drop your trainer `.dll` or `.asi` (e.g., `worldsmith.dll`) into `MindFuckery\mods\`.
