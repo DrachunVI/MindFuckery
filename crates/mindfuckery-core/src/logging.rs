@@ -60,12 +60,58 @@ const DEFAULT: &str = if cfg!(feature = "diagnostics") {
     "info"
 };
 
+/// The file half of [`init`]'s second layer: `play.log` in the layer's data
+/// folder (`%LOCALAPPDATA%\mindfuckery`), so a run started by the launcher —
+/// which has no console — still leaves its log. `MINDFUCKERY_NO_FILE_LOG`
+/// turns it off; a file that cannot be opened is skipped, never fatal.
+#[derive(Clone)]
+struct Sink(std::sync::Arc<std::sync::Mutex<std::fs::File>>);
+
+impl std::io::Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).flush()
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Sink {
+    type Writer = Sink;
+    fn make_writer(&'a self) -> Sink {
+        self.clone()
+    }
+}
+
+fn log_file() -> Option<Sink> {
+    if std::env::var_os("MINDFUCKERY_NO_FILE_LOG").is_some() {
+        return None;
+    }
+    let dir = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = dir.join("mindfuckery");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("play.log");
+    // One file per run would pile up; a big one is cut down.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 64 * 1024 * 1024) {
+        let _ = std::fs::remove_file(&path);
+    }
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(&path).ok()?;
+    Some(Sink(std::sync::Arc::new(std::sync::Mutex::new(file))))
+}
+
 pub fn init() {
     let filter = std::env::var("MINDFUCKERY_LOG")
         .or_else(|_| std::env::var("RUST_LOG"))
         .ok()
         .and_then(|v| EnvFilter::try_new(v).ok())
         .unwrap_or_else(|| EnvFilter::new(DEFAULT));
+    let file = log_file().map(|sink| {
+        tracing_subscriber::fmt::layer()
+            .with_target(true)
+            .with_ansi(false)
+            .with_timer(tracing_subscriber::fmt::time::SystemTime)
+            .with_writer(sink)
+    });
     let _ = tracing_subscriber::registry()
         .with(CAP)
         .with(filter)
@@ -74,5 +120,6 @@ pub fn init() {
                 .with_target(true)
                 .with_writer(std::io::stderr),
         )
+        .with(file)
         .try_init();
 }

@@ -2031,12 +2031,14 @@ pub(crate) fn present(
     {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
-            tracing::debug!(
+            tracing::info!(
                 camera = ?inputs.camera,
                 render = format_args!("{}x{}", inputs.render[0], inputs.render[1]),
                 motion_vectors = format_args!("{}x{} scale {} {}", inputs.vectors_size[0], inputs.vectors_size[1], inputs.vectors_scale[0], inputs.vectors_scale[1]),
                 jitter = format_args!("{} {}", inputs.jitter[0], inputs.jitter[1]),
                 depth_inverted = inputs.depth_inverted,
+                vectors_jittered = inputs.vectors_jittered,
+                vectors_at_output = inputs.vectors_at_output,
                 picture = format_args!("{}x{} format {}", size[0], size[1], format.0),
                 window = format_args!("{}x{}", window[0], window[1]),
                 planes_over = over.len(),
