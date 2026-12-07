@@ -24,8 +24,6 @@ cbuffer Constants : register(b0)
     float nearp;    // the near and far plane distances
     float farp;
     uint pad0;
-    float2 jitB;    // this frame's jitter, in the vectors' pixels (F_MVJITTER)
-    float2 jitA;    // the frame before's
 };
 
 // flags
@@ -38,7 +36,6 @@ cbuffer Constants : register(b0)
 #define F_NOCORE 64u
 #define F_NOBOTH 128u
 #define F_MVFLIP 256u  // the title's vectors point the other way
-#define F_MVJITTER 512u // the title's vectors carry its per-frame jitter: taken out
 #define F_NOFRINGE 0x80000000u
 
 Texture2D<float4> frameA : register(t0);
@@ -61,18 +58,15 @@ float meters(float rz)
     const float finite = n * f / (n + max(rz, 0.0) * (f - n));
     return rz <= 0.0 ? 1e5 : ((f > 1e6 || f <= n) ? far_inf : finite);
 }
-// A jittered vector carries the target frame's jitter less the source's
-// (the picture is shifted by it): the true motion is the vector less that.
-float2 mv_of(Texture2D<float4> tex, int2 q, float2 s, float2 jsub)
+float2 mv_of(Texture2D<float4> tex, int2 q, float2 s)
 {
-    float2 m = tex.Load(int3(q, 0)).xy * s;
-    if ((flags & F_MVJITTER) != 0u) m -= jsub;
+    const float2 m = tex.Load(int3(q, 0)).xy * s;
     return (flags & F_MVFLIP) != 0u ? -m : m;
 }
 float rzB(int2 q) { return rz_of(depthB.Load(int3(clamp(q, int2(0, 0), int2(rsz) - 1), 0)).x); }
 float rzA(int2 q) { return rz_of(depthA.Load(int3(clamp(q, int2(0, 0), int2(rszA) - 1), 0)).x); }
-float2 mB(int2 q) { return mv_of(mvB, clamp(q, int2(0, 0), int2(rsz) - 1), vscale, jitA - jitB); }
-float2 mA(int2 q) { return mv_of(mvA, clamp(q, int2(0, 0), int2(rszA) - 1), vscaleA, jitB - jitA); }
+float2 mB(int2 q) { return mv_of(mvB, clamp(q, int2(0, 0), int2(rsz) - 1), vscale); }
+float2 mA(int2 q) { return mv_of(mvA, clamp(q, int2(0, 0), int2(rszA) - 1), vscaleA); }
 
 #if PASS == 1 // ---------------- prep: dilate B's motion by nearest depth ----------------
 [numthreads(8, 8, 1)] void main(uint3 id : SV_DispatchThreadID)

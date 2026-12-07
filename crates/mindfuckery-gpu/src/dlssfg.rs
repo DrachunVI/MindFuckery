@@ -2039,8 +2039,6 @@ pub(crate) fn present(
                 motion_vectors = format_args!("{}x{} scale {} {}", inputs.vectors_size[0], inputs.vectors_size[1], inputs.vectors_scale[0], inputs.vectors_scale[1]),
                 jitter = format_args!("{} {}", inputs.jitter[0], inputs.jitter[1]),
                 depth_inverted = inputs.depth_inverted,
-                vectors_jittered = inputs.vectors_jittered,
-                vectors_at_output = inputs.vectors_at_output,
                 picture = format_args!("{}x{} format {}", size[0], size[1], format.0),
                 window = format_args!("{}x{}", window[0], window[1]),
                 planes_over = over.len(),
@@ -2204,14 +2202,6 @@ pub(crate) fn present(
                             format,
                             render: inputs.vectors_size,
                             vectors_scale: inputs.vectors_scale,
-                            // The dispatch's jitter is in render pixels; the
-                            // vectors' own pixels are `vectors_size` of them.
-                            jitter: [0, 1].map(|i| {
-                                inputs.jitter[i]
-                                    * inputs.vectors_size[i] as f32
-                                    / inputs.render[i].max(1) as f32
-                            }),
-                            vectors_jittered: inputs.vectors_jittered,
                             planes: inputs.planes,
                             depth_inverted: inputs.depth_inverted,
                             reset,
