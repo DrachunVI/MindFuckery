@@ -961,13 +961,47 @@ fn dump_block(block: *const u8) {
         chased += 1;
         let addr = ((hi as u64) << 32) | words[i] as u64;
         tracing::info!("settings dump: ptr +0x{:03x} -> {addr:#x}", i * 4);
-        // SAFETY: the title's live settings object the block points at;
-        // 64 words of it are the object's own head.
-        let target = unsafe { std::slice::from_raw_parts(addr as *const u32, 64) };
+        let Some(n) = readable_words(addr) else { continue };
+        // SAFETY: `readable_words` proved `[addr, addr + n * 4)` committed
+        // and readable.
+        let target = unsafe { std::slice::from_raw_parts(addr as *const u32, n) };
         for (j, w) in target.iter().enumerate() {
             tracing::info!("settings dump:   {addr:#x}+0x{:03x}: 0x{w:08x}", j * 4);
         }
     }
+}
+
+/// How many u32s at `addr` may be read: the committed readable region's
+/// size, capped at 64 words; `None` when the address is not readable (a
+/// block field that only looks like a pointer).
+#[cfg(windows)]
+fn readable_words(addr: u64) -> Option<usize> {
+    use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery};
+    let mut info = MEMORY_BASIC_INFORMATION::default();
+    // SAFETY: `info` is a valid out-parameter of the right size.
+    let got = unsafe {
+        VirtualQuery(
+            addr as *const std::ffi::c_void,
+            &mut info,
+            std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+        )
+    };
+    if got == 0 || info.State != MEM_COMMIT {
+        return None;
+    }
+    let protect = info.Protect;
+    if protect & (PAGE_NOACCESS | PAGE_GUARD) != 0 {
+        return None;
+    }
+    // The region may start before `addr`; what is left from `addr`.
+    let base = info.BaseAddress as u64;
+    let left = (base + info.RegionSize as u64).saturating_sub(addr);
+    Some(((left / 4).min(64)) as usize)
+}
+
+#[cfg(not(windows))]
+fn readable_words(_addr: u64) -> Option<usize> {
+    None
 }
 
 pub unsafe fn applying(block: *mut u8) {
