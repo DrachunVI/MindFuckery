@@ -936,76 +936,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
 /// # Safety
 /// `block` must be the title's settings block, [`BLOCK_SIZE`] bytes,
 /// writable, and not read by another thread meanwhile.
-/// `MINDFUCKERY_SETTINGS_DUMP=1`: the whole settings block as u32s at the
-/// first apply, for finding the title's fields the table does not name.
-fn dump_block(block: *const u8) {
-    use std::sync::OnceLock;
-    static ON: OnceLock<bool> = OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("MINDFUCKERY_SETTINGS_DUMP").is_ok_and(|v| v == "1")) {
-        return;
-    }
-    // SAFETY: the caller's block of BLOCK_SIZE bytes.
-    let words = unsafe { std::slice::from_raw_parts(block.cast::<u32>(), BLOCK_SIZE / 4) };
-    for (i, w) in words.iter().enumerate() {
-        tracing::info!("settings dump: +0x{:03x}: 0x{w:08x}", i * 4);
-    }
-    // The block's pointers (a low u32 and a 0x7ffx high half) name the
-    // title's per-system settings objects; their fields are where options
-    // the table does not name live. Dump the first words of each, once.
-    let mut chased = 0;
-    for i in 0..words.len() - 1 {
-        let hi = words[i + 1];
-        if !(0x7ff8..=0x7fff).contains(&hi) || words[i] < 0x10000 || chased >= 24 {
-            continue;
-        }
-        chased += 1;
-        let addr = ((hi as u64) << 32) | words[i] as u64;
-        tracing::info!("settings dump: ptr +0x{:03x} -> {addr:#x}", i * 4);
-        let Some(n) = readable_words(addr) else { continue };
-        // SAFETY: `readable_words` proved `[addr, addr + n * 4)` committed
-        // and readable.
-        let target = unsafe { std::slice::from_raw_parts(addr as *const u32, n) };
-        for (j, w) in target.iter().enumerate() {
-            tracing::info!("settings dump:   {addr:#x}+0x{:03x}: 0x{w:08x}", j * 4);
-        }
-    }
-}
-
-/// How many u32s at `addr` may be read: the committed readable region's
-/// size, capped at 64 words; `None` when the address is not readable (a
-/// block field that only looks like a pointer).
-#[cfg(windows)]
-fn readable_words(addr: u64) -> Option<usize> {
-    use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery};
-    let mut info = MEMORY_BASIC_INFORMATION::default();
-    // SAFETY: `info` is a valid out-parameter of the right size.
-    let got = unsafe {
-        VirtualQuery(
-            addr as *const std::ffi::c_void,
-            &mut info,
-            std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
-        )
-    };
-    if got == 0 || info.State != MEM_COMMIT {
-        return None;
-    }
-    let protect = info.Protect;
-    if protect & (PAGE_NOACCESS | PAGE_GUARD) != 0 {
-        return None;
-    }
-    // The region may start before `addr`; what is left from `addr`.
-    let base = info.BaseAddress as u64;
-    let left = (base + info.RegionSize as u64).saturating_sub(addr);
-    Some(((left / 4).min(64)) as usize)
-}
-
-#[cfg(not(windows))]
-fn readable_words(_addr: u64) -> Option<usize> {
-    None
-}
-
 pub unsafe fn applying(block: *mut u8) {
-    dump_block(block);
     let mut guard = state();
     let Some(s) = guard.as_mut() else { return };
     let first = !s.applied;
