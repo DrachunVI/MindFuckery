@@ -238,6 +238,7 @@ pub fn run(
     bvh_builder(&image, &hash)?;
     crate::hooks::constant_uploads(&hash, image.base());
     crate::hooks::audio_mix_unlock(&hash, image.base());
+    crate::hooks::spatial_audio_init(&hash, image.base());
     let capacities_ready = crate::hooks::capacities(&hash, image.base());
     anyhow::ensure!(!output_5k || capacities_ready, "5120x2880 requires the enlarged graphics heaps");
     crate::pieces::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
