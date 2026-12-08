@@ -165,28 +165,6 @@ pub fn install(title: Title, in_flight: fn(usize, usize) -> bool, budget: Option
     ASKED.store(budget.unwrap_or(0), Relaxed);
 }
 
-/// The pool budget to lower the title's to: the launch's own where it asked
-/// for one, else — on a card whose dedicated memory is under 10 GiB — a
-/// third of the smaller of that and the process's current card budget,
-/// else none (the title's stands). The classification is by the adapter's
-/// physical memory, not the process budget (which moves with other
-/// processes and `--card-budget`): a large card under pressure is not a
-/// small card. The title's budgets are sized for a console's memory and
-/// it asks the system nothing, so on an 8 GB card the unasked-for budget
-/// streams past what the card can hold beside the title's other memory
-/// and the layer's own heaps; a third leaves that memory its room while
-/// staying near the 2500 MB the setup guide recommends there.
-/// [`lower_budget`] still only ever lowers.
-fn auto_stream_budget(asked: u64, process_budget: u64, physical: u64) -> u64 {
-    if asked != 0 {
-        return asked;
-    }
-    if physical == 0 || physical >= (10 << 30) {
-        return 0;
-    }
-    (process_budget.min(physical) / 3) & !0xFFFF
-}
-
 /// Where the title's pool budget came from: [`BUDGET_TITLES`] until
 /// [`lower_budget`] lowers it.
 static BUDGET_FROM: AtomicU8 = AtomicU8::new(BUDGET_TITLES);
@@ -211,9 +189,6 @@ struct Originals {
     categories: [u64; CATEGORIES],
 }
 static ORIGINALS: Mutex<Option<Originals>> = Mutex::new(None);
-/// The last time [`adapt_budget`] rewrote the budgets (ms), for its rate
-/// limit.
-static LAST_ADAPT: AtomicU64 = AtomicU64::new(0);
 
 /// Writes `asked` as the pool budget and each category budget in the
 /// originals' ratio, as [`lower_budget`] does; `asked` a multiple of 64 KiB.
@@ -242,61 +217,23 @@ fn scale_budgets(asked: u64) {
     );
 }
 
-/// The automatic budget's periodic pass ([`line`]): where the launch asked
-/// for no budget, the pool follows the card's spare room instead of a fixed
-/// third — raised while the card has headroom (fewer refusals, higher mips),
-/// lowered before the card's use reaches its target (no eviction storm).
-/// The stream may grow into `target - non_stream`, where `non_stream` is the
-/// card use beyond what the title counts as streamed, kept above a floor so
-/// a squeezed card still streams something. A pass only writes when the
-/// answer moved by a margin, and at most every few seconds.
-fn adapt_budget() {
-    if ASKED.load(Relaxed) & !0xFFFF != 0 {
-        return;
-    }
-    if BUDGET_FROM.load(Relaxed) != BUDGET_AUTO {
-        return;
-    }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
-    if now.saturating_sub(LAST_ADAPT.swap(now, Relaxed)) < 5000 {
-        return;
-    }
-    let pool = {
-        let originals = ORIGINALS.lock().unwrap_or_else(|e| e.into_inner());
-        originals.as_ref().map(|o| o.pool)
-    };
-    let (Some(pool), Some(f)) = (pool, crate::cardmem::figures()) else { return };
-    let (stream_used, _) = title_use();
-    let non_stream = f.used.saturating_sub(stream_used);
-    let headroom = f.target().saturating_sub(non_stream);
-    const FLOOR: u64 = 512 << 20;
-    let desired = headroom.clamp(FLOOR, pool) & !0xFFFF;
-    // SAFETY: the title's pool budget, eight bytes in its mapped image.
-    let applied = unsafe { (title().budget as *const u64).read_volatile() };
-    if desired.abs_diff(applied) < (64 << 20) {
-        return;
-    }
-    scale_budgets(desired);
-}
-
 /// The budget the launch asked for (`mindfuckery run --stream-budget`) takes
 /// the place of the title's, with the category budgets lowered in its
-/// ratio. Where the launch asked for none and the adapter's dedicated
-/// memory is under 10 GiB, a third of the smaller of that and the
-/// process's card budget is asked for instead ([`auto_stream_budget`]).
+/// ratio. Where the launch asked for none the title's own budgets stand:
+/// the pool is the title's system-memory stream pool — the arena commits
+/// only what is handed out — and what its streamed textures cost the card
+/// is the mip budgets' to thin, not this pool's. Sizing the pool down for
+/// the card starves whole asset classes the title's own fit cannot thin
+/// (terrain, roads, large objects).
 ///
 /// The title's budgets are constants its graphics init sets by the console
 /// it sees (`xmem_set_stream_budgets`: the pool's and one for each
 /// category), sized for a console's memory; it asks the system nothing.
-/// The card's memory the layer takes for streamed textures and buffers
-/// follows what the title streams, so a card with less memory than the
-/// console needs the title to stream less, and the budgets are the title's
-/// own means for that: its fit lowers the level caps of the lowest
-/// priority owners of a category that is over its budget, and a hand-out
-/// past the pool's is refused. Lowering the pool's alone would refuse
-/// loads without telling the fit what to thin, hence the categories.
+/// The budgets are the title's own means for a pool over its budget: its
+/// fit lowers the level caps of the lowest priority owners of a category
+/// that is over its budget, and a hand-out past the pool's is refused.
+/// Lowering the pool's alone would refuse loads without telling the fit
+/// what to thin, hence the categories.
 ///
 /// Called from [`open`]: the title's init calls the pager's init right
 /// after it has set the budgets and has read the pool's for nothing but
@@ -306,11 +243,6 @@ fn adapt_budget() {
 /// the title's leaves the title's.
 fn lower_budget() {
     let asked = ASKED.load(Relaxed) & !0xFFFF;
-    let from = if asked != 0 { BUDGET_ASKED } else { BUDGET_AUTO };
-    let source = if asked != 0 { "--stream-budget" } else { "auto for this card's memory" };
-    let physical = crate::host::host().map_or(0, |h| h.adapter_memory());
-    let process = crate::cardmem::figures().map_or(0, |f| f.budget);
-    let asked = auto_stream_budget(asked, process, physical);
     if asked == 0 {
         return;
     }
@@ -321,8 +253,7 @@ fn lower_budget() {
         tracing::warn!(
             asked_mb = asked >> 20,
             title_mb = own >> 20,
-            "streamed memory: the budget asked for ({}) is not below the title's, which stays",
-            source
+            "streamed memory: the budget asked for (--stream-budget) is not below the title's, which stays"
         );
         return;
     }
@@ -349,13 +280,12 @@ fn lower_budget() {
     scale_budgets(asked);
     // SAFETY: the title's pool budget, as above.
     unsafe { (t.budget as *mut u64).write_volatile(asked) };
-    BUDGET_FROM.store(from, Relaxed);
+    BUDGET_FROM.store(BUDGET_ASKED, Relaxed);
     let mb = |i: usize| categories.iter().map(|c| format!("{:.1}", c[i] as f64 / 1048576.0)).collect::<Vec<_>>().join(", ");
     tracing::info!(
-        "streamed memory: the title's pool budget lowered from {} MB to {} MB ({}), its category budgets from {} MB to {} MB",
+        "streamed memory: the title's pool budget lowered from {} MB to {} MB (--stream-budget), its category budgets from {} MB to {} MB",
         own >> 20,
         asked >> 20,
-        source,
         mb(0),
         mb(1)
     );
@@ -1271,7 +1201,6 @@ pub(crate) fn line(frames: f64) {
     if ARENA[1].load(Relaxed) == 0 {
         return;
     }
-    adapt_budget();
     let n: [u64; COUNTS] = std::array::from_fn(|i| FRAME[i].swap(0, Relaxed));
     let c: [f64; COUNTS] = n.map(|n| n as f64 / frames);
     let mb = |b: u64| b as f64 / (1 << 20) as f64;
@@ -1350,28 +1279,6 @@ pub(crate) fn line(frames: f64) {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
-
-    #[test]
-    fn auto_stream_budget_only_lowers_small_cards_without_an_asked_budget() {
-        const MIB: u64 = 1 << 20;
-        // An asked-for budget always stands, whatever the card.
-        assert_eq!(auto_stream_budget(2000 * MIB, 8 << 30, 8 << 30), 2000 * MIB);
-        assert_eq!(auto_stream_budget(2000 * MIB, 16 << 30, 16 << 30), 2000 * MIB);
-        // No ask: a third of the smaller of process budget and the adapter's
-        // physical memory, gated on the physical size being under 10 GiB.
-        assert_eq!(auto_stream_budget(0, 8 << 30, 8 << 30), ((8 << 30) / 3) & !0xFFFF);
-        assert_eq!(auto_stream_budget(0, 6 << 30, 8 << 30), 2 << 30);
-        // A larger adapter whose process budget currently sits below the
-        // gate (pressure, or a low --card-budget) is not a small card.
-        assert_eq!(auto_stream_budget(0, 8 << 30, 16 << 30), 0);
-        assert_eq!(auto_stream_budget(0, 4 << 30, 16 << 30), 0);
-        // At and above the physical gate, and with either figure unknown,
-        // nothing is asked for.
-        assert_eq!(auto_stream_budget(0, 10 << 30, 10 << 30), 0);
-        assert_eq!(auto_stream_budget(0, 16 << 30, 16 << 30), 0);
-        assert_eq!(auto_stream_budget(0, 0, 0), 0);
-        assert_eq!(auto_stream_budget(0, 8 << 30, 0), 0);
-    }
 
     fn refused(budget: u64, budget_bytes: u64, room: u64, room_bytes: u64) -> Refused {
         Refused { budget, budget_bytes, room, room_bytes }
