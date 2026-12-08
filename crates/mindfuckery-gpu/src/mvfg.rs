@@ -45,7 +45,7 @@ const SRVS: u32 = 6;
 const TABLES: u32 = 96;
 
 /// The constants' 32-bit values (`Constants` in the shader).
-const CONSTANTS: u32 = 16;
+const CONSTANTS: u32 = 20;
 
 /// The passes, by the shader's PASS number.
 const CLEAR: usize = 0;
@@ -62,6 +62,8 @@ const PASSES: usize = 8;
 const F_DEPTH_INVERTED: u32 = 1;
 const F_HDR: u32 = 2;
 const F_SHOW_B: u32 = 4;
+/// The title's vectors carry its per-frame jitter: taken out ([`Frame::vectors_jittered`]).
+const F_MVJITTER: u32 = 512;
 
 /// The rules turned off for comparing, as the shader's flag bits: `MINDFUCKERY_MVFG_OFF`, names separated by commas
 /// (nogap, noedge, noshade, nocore, noboth, nofringe), and `mvflip` for vectors that point the other way.
@@ -104,6 +106,8 @@ struct Constants {
     near: f32,
     far: f32,
     pad: u32,
+    jit_b: [f32; 2],
+    jit_a: [f32; 2],
 }
 const _: () = assert!(size_of::<Constants>() == CONSTANTS as usize * 4);
 
@@ -121,6 +125,10 @@ pub(crate) struct Frame<'a> {
     /// The part of the depth and motion vectors in use, and the vectors' scale to its pixels.
     pub render: [u32; 2],
     pub vectors_scale: [f32; 2],
+    /// This frame's jitter in the vectors' pixels, for [`Frame::vectors_jittered`].
+    pub jitter: [f32; 2],
+    /// The title's vectors carry its per-frame jitter (FFX_MV_JITTERED): the shader takes it out.
+    pub vectors_jittered: bool,
     /// The two plane distances, in the title's order.
     pub planes: [f32; 2],
     pub depth_inverted: bool,
@@ -255,6 +263,7 @@ struct History {
     vectors: Option<ID3D12Resource>,
     render: [u32; 2],
     vectors_scale: [f32; 2],
+    jitter: [f32; 2],
     valid: bool,
 }
 
@@ -385,6 +394,7 @@ impl Context {
                 vectors: None,
                 render: [0, 0],
                 vectors_scale: [0.0, 0.0],
+                jitter: [0.0, 0.0],
                 valid: false,
             }),
             memory,
@@ -437,6 +447,9 @@ impl Context {
         if f.depth_inverted {
             flags |= F_DEPTH_INVERTED;
         }
+        if f.vectors_jittered {
+            flags |= F_MVJITTER;
+        }
         if read_format(f.format) == DXGI_FORMAT_R16G16B16A16_FLOAT {
             flags |= F_HDR;
         }
@@ -445,6 +458,8 @@ impl Context {
         }
         let a_render = if history.valid { history.render } else { f.render };
         let a_scale = if history.valid { history.vectors_scale } else { f.vectors_scale };
+        // The frame before's jitter: its own once copied, this frame's until then (no correction then).
+        let jit_a = if history.valid { history.jitter } else { f.jitter };
         let base = Constants {
             rsz: [f.render[0].max(1), f.render[1].max(1)],
             rsz_a: [a_render[0].max(1), a_render[1].max(1)],
@@ -457,6 +472,8 @@ impl Context {
             near: f.planes[0],
             far: f.planes[1],
             pad: 0,
+            jit_b: f.jitter,
+            jit_a,
         };
 
         // The tables: one per generated frame, alike but for the output.
@@ -579,6 +596,7 @@ impl Context {
         }
         history.render = f.render;
         history.vectors_scale = f.vectors_scale;
+        history.jitter = f.jitter;
         history.valid = true;
         Ok(())
     }
