@@ -949,6 +949,25 @@ fn dump_block(block: *const u8) {
     for (i, w) in words.iter().enumerate() {
         tracing::info!("settings dump: +0x{:03x}: 0x{w:08x}", i * 4);
     }
+    // The block's pointers (a low u32 and a 0x7ffx high half) name the
+    // title's per-system settings objects; their fields are where options
+    // the table does not name live. Dump the first words of each, once.
+    let mut chased = 0;
+    for i in 0..words.len() - 1 {
+        let hi = words[i + 1];
+        if !(0x7ff8..=0x7fff).contains(&hi) || words[i] < 0x10000 || chased >= 24 {
+            continue;
+        }
+        chased += 1;
+        let addr = ((hi as u64) << 32) | words[i] as u64;
+        tracing::info!("settings dump: ptr +0x{:03x} -> {addr:#x}", i * 4);
+        // SAFETY: the title's live settings object the block points at;
+        // 64 words of it are the object's own head.
+        let target = unsafe { std::slice::from_raw_parts(addr as *const u32, 64) };
+        for (j, w) in target.iter().enumerate() {
+            tracing::info!("settings dump:   {addr:#x}+0x{:03x}: 0x{w:08x}", j * 4);
+        }
+    }
 }
 
 pub unsafe fn applying(block: *mut u8) {
