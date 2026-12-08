@@ -203,6 +203,84 @@ fn budget_from(from: u8) -> &'static str {
     }
 }
 
+/// The title's budgets as its graphics init set them, kept once so every
+/// budget pass scales from the originals (a second pass over an already
+/// lowered value would compound the cut).
+struct Originals {
+    pool: u64,
+    categories: [u64; CATEGORIES],
+}
+static ORIGINALS: Mutex<Option<Originals>> = Mutex::new(None);
+/// The last time [`adapt_budget`] rewrote the budgets (ms), for its rate
+/// limit.
+static LAST_ADAPT: AtomicU64 = AtomicU64::new(0);
+
+/// Writes `asked` as the pool budget and each category budget in the
+/// originals' ratio, as [`lower_budget`] does; `asked` a multiple of 64 KiB.
+fn scale_budgets(asked: u64) {
+    let originals = ORIGINALS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(o) = originals.as_ref() else { return };
+    let t = title();
+    let mut categories = [[0u64; 2]; CATEGORIES];
+    for (i, c) in categories.iter_mut().enumerate() {
+        let at = (t.categories + i * 8) as *mut u64;
+        // SAFETY: the title's ten budgets, eight bytes each, in its mapped
+        // image.
+        unsafe {
+            c[0] = o.categories[i];
+            c[1] = ((u128::from(c[0]) * u128::from(asked) / u128::from(o.pool)) as u64) & !0xFFFF;
+            at.write_volatile(c[1]);
+        }
+    }
+    // SAFETY: the title's pool budget, eight bytes in its mapped image.
+    unsafe { (t.budget as *mut u64).write_volatile(asked) };
+    let mb = |i: usize| categories.iter().map(|c| format!("{:.1}", c[i] as f64 / 1048576.0)).collect::<Vec<_>>().join(", ");
+    tracing::info!(
+        "streamed memory: the title's pool budget set to {} MB, its category budgets to {} MB",
+        asked >> 20,
+        mb(1)
+    );
+}
+
+/// The automatic budget's periodic pass ([`line`]): where the launch asked
+/// for no budget, the pool follows the card's spare room instead of a fixed
+/// third — raised while the card has headroom (fewer refusals, higher mips),
+/// lowered before the card's use reaches its target (no eviction storm).
+/// The stream may grow into `target - non_stream`, where `non_stream` is the
+/// card use beyond what the title counts as streamed, kept above a floor so
+/// a squeezed card still streams something. A pass only writes when the
+/// answer moved by a margin, and at most every few seconds.
+fn adapt_budget() {
+    if ASKED.load(Relaxed) & !0xFFFF != 0 {
+        return;
+    }
+    if BUDGET_FROM.load(Relaxed) != BUDGET_AUTO {
+        return;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    if now.saturating_sub(LAST_ADAPT.swap(now, Relaxed)) < 5000 {
+        return;
+    }
+    let pool = {
+        let originals = ORIGINALS.lock().unwrap_or_else(|e| e.into_inner());
+        originals.as_ref().map(|o| o.pool)
+    };
+    let (Some(pool), Some(f)) = (pool, crate::cardmem::figures()) else { return };
+    let (stream_used, _) = title_use();
+    let non_stream = f.used.saturating_sub(stream_used);
+    let headroom = f.target().saturating_sub(non_stream);
+    const FLOOR: u64 = 512 << 20;
+    let desired = headroom.clamp(FLOOR, pool) & !0xFFFF;
+    // SAFETY: the title's pool budget, eight bytes in its mapped image.
+    let applied = unsafe { (title().budget as *const u64).read_volatile() };
+    if desired.abs_diff(applied) < (64 << 20) {
+        return;
+    }
+    scale_budgets(desired);
+}
+
 /// The budget the launch asked for (`mindfuckery run --stream-budget`) takes
 /// the place of the title's, with the category budgets lowered in its
 /// ratio. Where the launch asked for none and the adapter's dedicated
@@ -257,9 +335,18 @@ fn lower_budget() {
         unsafe {
             c[0] = at.read_volatile();
             c[1] = ((u128::from(c[0]) * u128::from(asked) / u128::from(own)) as u64) & !0xFFFF;
-            at.write_volatile(c[1]);
         }
     }
+    {
+        let mut originals = ORIGINALS.lock().unwrap_or_else(|e| e.into_inner());
+        if originals.is_none() {
+            *originals = Some(Originals {
+                pool: own,
+                categories: categories.map(|c| c[0]),
+            });
+        }
+    }
+    scale_budgets(asked);
     // SAFETY: the title's pool budget, as above.
     unsafe { (t.budget as *mut u64).write_volatile(asked) };
     BUDGET_FROM.store(from, Relaxed);
@@ -1184,6 +1271,7 @@ pub(crate) fn line(frames: f64) {
     if ARENA[1].load(Relaxed) == 0 {
         return;
     }
+    adapt_budget();
     let n: [u64; COUNTS] = std::array::from_fn(|i| FRAME[i].swap(0, Relaxed));
     let c: [f64; COUNTS] = n.map(|n| n as f64 / frames);
     let mb = |b: u64| b as f64 / (1 << 20) as f64;
