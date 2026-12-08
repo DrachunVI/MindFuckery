@@ -359,7 +359,9 @@ struct Scheduler {
 /// Priority weights per class (low, normal, high and real-time), as the
 /// console's: about 10x per level, counted against request sizes.
 const COST: [u64; 3] = [100, 10, 1];
-/// The console's default staging buffer.
+/// The console's default staging buffer (tests only; runs use
+/// [`STAGING_FLOOR`] or the title's ask, whichever is larger).
+#[cfg(test)]
 const STAGING: u64 = 32 << 20;
 /// The staging floor on PC: the title asks for the console's 32 MiB, but a
 /// PC's NVMe and cores take far more requests in flight — the staging bytes
