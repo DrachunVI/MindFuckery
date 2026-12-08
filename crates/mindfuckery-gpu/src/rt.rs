@@ -701,12 +701,9 @@ const C_SCRATCH_UNALIGNED: usize = 51;
 /// Updates of a structure whose update before left another compacted size than its full
 /// build's ([`Structure::resized`]).
 const C_UPDATE_RESIZED: usize = 52;
-/// Copies placed by naming the destination the source's structure instead
-/// ([`copy`]'s fall-through when the host's size does not fit the range).
-const C_ALIAS: usize = 53;
 /// Refusals of a build by [`Refusal`], from here; then prebuilds answered 0, by [`Refusal`],
 /// from [`C_PREBUILD_ZERO`].
-const C_REFUSED: usize = 54;
+const C_REFUSED: usize = 53;
 /// Structure buffers made before streamed memory's range was reserved that meet it
 /// ([`window_opened`]; a total, not a count since the last report).
 static MET_AT_OPEN: AtomicU64 = AtomicU64::new(0);
@@ -2267,33 +2264,6 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
     };
     // At the destination, in its block, when it fits the range the title gave it.
     let Some((block, span)) = placed(dest, size, if compact.is_some() { "a compaction copy" } else { "a copy" }) else {
-        // The copy cannot be placed (the host's structure is larger than the
-        // range the title gave the destination — the title's sizes were made
-        // for another driver's builder, or no heap memory could be had): the
-        // structure it copies already stands, so the destination is named by
-        // it and what traces the destination's address finds that structure.
-        let mut m = map();
-        if let Some(m) = m.as_mut() {
-            let alias = m.get(&source).map(|from| Structure {
-                resource: from.resource.clone(),
-                gpu: from.gpu,
-                size: from.size,
-                lease: from.lease.clone(),
-                span: from.span.clone(),
-                top: from.top,
-                updatable: from.updatable,
-                holds: from.holds.clone(),
-                range: from.range.clone(),
-                ranges: from.ranges.clone(),
-                compactable: from.compactable,
-                compacted: from.compacted.clone(),
-                updated: from.updated.clone(),
-            });
-            if let Some(alias) = alias {
-                C[C_ALIAS].fetch_add(1, Ordering::Relaxed);
-                put(m, dest, alias);
-            }
-        }
         return;
     };
     let done = crate::list::with_recording(list as crate::object::This, |l, state| {
