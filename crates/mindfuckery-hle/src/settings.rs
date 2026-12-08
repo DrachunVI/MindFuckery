@@ -947,7 +947,7 @@ fn dump_block(block: *const u8) {
     // SAFETY: the caller's block of BLOCK_SIZE bytes.
     let words = unsafe { std::slice::from_raw_parts(block.cast::<u32>(), BLOCK_SIZE / 4) };
     for (i, w) in words.iter().enumerate() {
-        println!("settings dump: +0x{:03x}: 0x{w:08x}", i * 4);
+        tracing::info!("settings dump: +0x{:03x}: 0x{w:08x}", i * 4);
     }
 }
 
