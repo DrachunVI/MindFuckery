@@ -56,6 +56,16 @@ pub(crate) fn opt_copy_batch() -> bool {
 }
 
 #[inline]
+pub(crate) fn opt_skip_untouched_lists() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(
+        &ON,
+        "MINDFUCKERY_OPT_SKIP_UNTOUCHED_LISTS",
+        "skip submitting untouched title command lists",
+    )
+}
+
+#[inline]
 pub(crate) fn opt_view_mirror() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     env_bool(&ON, "MINDFUCKERY_OPT_VIEW_MIRROR", "descriptor view mirror fast path")

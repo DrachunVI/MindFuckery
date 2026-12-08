@@ -2035,16 +2035,42 @@ pub(crate) fn windows_pipeline_identity(adapter: &IDXGIAdapter3, pix: bool) -> O
     };
     // SAFETY: the header starts a writable packet of its declared size.
     let status = unsafe { DisplayConfigGetDeviceInfo((&raw mut name).cast()) };
-    if status != 0 {
-        tracing::debug!(status, "host adapter: no display device interface path");
-        return None;
+    let display_path = (status == 0).then_some(name.adapterDevicePath.as_slice());
+    let (identity_name, used_description) = adapter_identity_name(&desc, display_path);
+    if used_description {
+        tracing::debug!(
+            status,
+            "host adapter: using DXGI description for native pipeline identity"
+        );
     }
     // SAFETY: DXGI accepts this IID to report the selected adapter's driver
     // package version, shared by its D3D9, D3D11 and D3D12 UMDs since WDDM 2.3.
     let driver = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }
         .inspect_err(|error| tracing::debug!(%error, "host adapter: no driver package version"))
         .ok()? as u64;
-    adapter_identity(&desc, &name.adapterDevicePath, driver, pix)
+    adapter_identity(&desc, &identity_name, driver, pix)
+}
+
+// A display-less adapter still has a stable DXGI description. Prefix it so
+// it cannot collide with a display path; the identity also hashes its PCI IDs.
+fn adapter_identity_name(
+    desc: &DXGI_ADAPTER_DESC1,
+    display_path: Option<&[u16]>,
+) -> (Vec<u16>, bool) {
+    if let Some(path) = display_path
+        && let Some(end) = path.iter().position(|&unit| unit == 0).filter(|&end| end != 0)
+    {
+        return (path[..=end].to_vec(), false);
+    }
+    let mut name: Vec<u16> = "desc:".encode_utf16().collect();
+    name.extend(
+        desc.Description
+            .iter()
+            .copied()
+            .take_while(|&unit| unit != 0),
+    );
+    name.push(0);
+    (name, true)
 }
 
 fn adapter_identity(desc: &DXGI_ADAPTER_DESC1, name: &[u16], driver: u64, pix: bool) -> Option<WindowsIdentity> {
@@ -2083,6 +2109,49 @@ fn windows_pipeline_identity_uses_device_instance_across_luid_changes() {
     assert!(adapter_identity(&desc, &[0], 1, false).is_none());
     assert!(adapter_identity(&desc, &[65], 1, false).is_none());
     assert!(adapter_identity(&desc, &[65, 0], 0, false).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn headless_adapters_are_named_by_their_description() {
+    let mut desc = DXGI_ADAPTER_DESC1 {
+        VendorId: 0x10de,
+        DeviceId: 0x1f0b,
+        ..Default::default()
+    };
+    desc.Description[..4].copy_from_slice(&[78, 86, 73, 0]);
+
+    let (fallback, used_description) = adapter_identity_name(&desc, None);
+    let expected: Vec<u16> = "desc:NVI".encode_utf16().chain([0]).collect();
+    assert!(used_description);
+    assert_eq!(fallback, expected);
+    let (empty_path, used_description) = adapter_identity_name(&desc, Some(&[0, 0]));
+    assert!(used_description);
+    assert_eq!(empty_path, fallback);
+    let (unterminated_path, used_description) = adapter_identity_name(&desc, Some(&[65]));
+    assert!(used_description);
+    assert_eq!(unterminated_path, fallback);
+    let path = [65, 0];
+    let (display_name, used_description) = adapter_identity_name(&desc, Some(&path));
+    assert!(!used_description);
+    assert_eq!(display_name, path);
+
+    let identity = adapter_identity(&desc, &fallback, 1, false).unwrap();
+    desc.AdapterLuid.LowPart = 3;
+    desc.AdapterLuid.HighPart = 4;
+    let (restarted_name, _) = adapter_identity_name(&desc, None);
+    let restarted = adapter_identity(&desc, &restarted_name, 1, false).unwrap();
+    assert_eq!(identity.adapter, restarted.adapter);
+
+    desc.Description[0] = 110;
+    let (recased_name, _) = adapter_identity_name(&desc, None);
+    let recased = adapter_identity(&desc, &recased_name, 1, false).unwrap();
+    assert_eq!(identity.adapter, recased.adapter);
+
+    let other = DXGI_ADAPTER_DESC1 { VendorId: 0x10de, DeviceId: 0x1f02, ..desc };
+    let (other_name, _) = adapter_identity_name(&other, None);
+    let other_identity = adapter_identity(&other, &other_name, 1, false).unwrap();
+    assert_ne!(identity.adapter, other_identity.adapter);
 }
 
 fn create() -> windows::core::Result<Host> {
@@ -2402,6 +2471,14 @@ pub(crate) struct HostList {
     /// True when `away` may be non-empty, so `own_back` skips locking `away`
     /// on lists that never moved an owned texture.
     has_away: std::sync::atomic::AtomicBool,
+    /// True after a buffer/global barrier was recorded on the list, so
+    /// [`HostList::skippable_after_steps`] does not skip submitting a list that
+    /// carries barriers.
+    has_barrier: std::sync::atomic::AtomicBool,
+    /// True for title-owned command lists created by `crate::list`; false for
+    /// internal layer lists (`present`, `rt`, `capture`, `passrec`), which
+    /// record commands directly onto the host list without touching `deferred`.
+    title: bool,
     /// True after the list has been opened for recording and not yet cleared
     /// by `clear()`, so `reset()` skips a redundant second `clear()` on lists
     /// already cleared in `release()`.
@@ -6828,6 +6905,8 @@ impl Host {
                 entries: Mutex::default(),
                 away: Mutex::default(),
                 has_away: std::sync::atomic::AtomicBool::new(false),
+                has_barrier: std::sync::atomic::AtomicBool::new(false),
+                title: false,
                 dirty: std::sync::atomic::AtomicBool::new(lease.is_some()),
                 twins: Mutex::default(),
                 pass_state: std::sync::atomic::AtomicBool::new(false),
@@ -9331,13 +9410,15 @@ impl Host {
     /// Tile mappings of reserved buffers (`crate::sparse`) go to the
     /// graphics queue ahead of the submission's lists: `send` puts them on
     /// the queue it is given. With `unmaps` (mappings taken out) the queue
-    /// goes behind every compute flight in the air first
-    /// ([`Host::graphics_send`]): a list that holds nothing of the tiles
-    /// may still run there. New mappings need no wait: nothing sent before
-    /// them reaches their tiles. Either way the send is marked, so that every
-    /// compute submission from here on goes behind it ([`Host::sends_signal`]).
+    /// goes behind every copy-queue write sent so far and every compute
+    /// flight ([`Host::behind_copies`], [`Host::graphics_send`]): a list
+    /// that holds nothing of the tiles may still read or write them there.
+    /// New mappings need no wait: nothing sent before them reaches their
+    /// tiles. Either way the send is marked, so that every compute submission
+    /// from here on goes behind it ([`Host::sends_signal`]).
     pub(crate) fn tiles_send(&self, unmaps: bool, send: impl FnOnce(&ID3D12CommandQueue)) {
         if unmaps {
+            self.behind_copies(crate::queues::GRAPHICS);
             self.graphics_send(crate::queues::SEND_TILES, |_| false);
         } else {
             self.sends_made.store(true, Ordering::Relaxed);
@@ -9965,7 +10046,7 @@ impl Host {
                     }
                 }
             }
-            list.run_deferred(&mut batch);
+            let had_deferred = list.run_deferred(&mut batch);
             crate::submitzones::to(crate::submitzones::Place::Preludes);
             firsts.push(lists.len());
             let repeat = list.repeat();
@@ -9984,11 +10065,22 @@ impl Host {
             // allocator may have been reset since.
             if list.released() {
                 crate::allocators::skipped();
-            } else {
+            } else if crate::perf_flags::opt_skip_untouched_lists()
+                && !crate::pix::capturing()
+                && !own
+                && list.is_title()
+                && !had_deferred
+                && list.skippable_after_steps()
+            {
+                // Only skip empty title-owned command lists (never internal layer
+                // lists such as present(), rt, capture, or passrec, which record
+                // directly onto the host list without touching `deferred`). Kept
+                // in `runs` for normal allocator reset.
                 #[cfg(feature = "diagnostics")]
-                if list.untouched() {
-                    crate::allocators::sent_untouched();
-                }
+                crate::allocators::skipped_untouched();
+                crate::cardzones::discard(list);
+                crate::hudless::submitted(list.take_hudless());
+            } else {
                 // Its title barriers run, in this order: the layouts they
                 // leave are the textures' from here.
                 list.layouts_submitted();
@@ -10881,6 +10973,7 @@ impl HostList {
         self.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.away.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.has_away.store(false, Ordering::Relaxed);
+        self.has_barrier.store(false, Ordering::Relaxed);
         self.dirty.store(false, Ordering::Relaxed);
         self.twins.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pass_state.store(false, Ordering::Relaxed);
@@ -11333,6 +11426,21 @@ impl HostList {
         self.hudless.swap(0, Ordering::Relaxed)
     }
 
+    /// Marks this host list as title-owned so `Host::submit` may skip it when untouched.
+    pub(crate) fn mark_title(&mut self) {
+        self.title = true;
+    }
+
+    /// Whether this host list is owned by a title command list (`crate::list`).
+    pub(crate) fn is_title(&self) -> bool {
+        self.title
+    }
+
+    /// Notes that a buffer or global barrier was recorded on this list.
+    pub(crate) fn noted_barrier(&self) {
+        self.has_barrier.store(true, Ordering::Relaxed);
+    }
+
     /// Whether nothing recorded since the list was opened does any work:
     /// no draw or dispatch (the first keeps its pipeline), no copy, clear,
     /// upload or resolve (they defer a step or name a texture), no barrier
@@ -11354,6 +11462,18 @@ impl HostList {
             }
         }
         self.named.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+    }
+
+    /// Whether nothing recorded since the list was opened does any work
+    /// (see [`HostList::untouched`]), and no buffer or global barrier or
+    /// occlusion query was recorded either: the list may be left out of its
+    /// submission. Checked in [`Host::submit`] alongside `had_deferred` from
+    /// [`HostList::run_deferred`] to avoid re-locking `self.deferred` after
+    /// `at_close.run(false)`.
+    fn skippable_after_steps(&self) -> bool {
+        !self.has_barrier.load(Ordering::Relaxed)
+            && !self.queries.has_work()
+            && self.named.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
     }
 
     /// Notes a pipeline the list binds.
@@ -12130,14 +12250,26 @@ impl HostList {
     /// Runs the list's submission-time steps; refreshes go into `batch`
     /// (the title's big buffers, a 174 MB one among them, are read by most
     /// lists of a submission, through many ranges).
-    fn run_deferred(&self, batch: &mut Batch) {
+    /// Runs deferred host steps on this list and returns whether `deferred`
+    /// contained any queued work (checked before `at_close.run(false)` clears
+    /// close-time fills).
+    fn run_deferred(&self, batch: &mut Batch) -> bool {
         #[cfg(feature = "diagnostics")]
         use crate::copystat::{C, add};
         let _zone = mindfuckery_tracy::zone!("steps of a list");
         #[cfg(feature = "diagnostics")]
         crate::texlevels::submitted(std::ptr::from_ref(self) as usize, started());
-        {
+        let had_deferred = {
             let mut deferred = self.deferred();
+            let had_work = !(deferred.copies.is_empty()
+                && deferred.uploads.is_empty()
+                && deferred.kept.is_empty()
+                && deferred.copies_held.is_empty()
+                && deferred.held.is_empty()
+                && deferred.textures.is_empty()
+                && deferred.writes.is_empty()
+                && deferred.backs.is_empty()
+                && deferred.at_close.is_empty());
             // Fills held for a close that did not come; with the check,
             // those done at the close against their sources now.
             deferred.at_close.run(false);
@@ -12152,13 +12284,17 @@ impl HostList {
             // copies are sent.
             #[cfg(feature = "diagnostics")]
             deferred.fed_reads.check();
-        }
+            had_work
+        };
         // Diagnostics: the pass recorder's executions on the list get their
         // submission (`crate::passrec`).
         #[cfg(feature = "diagnostics")]
         crate::passrec::submitted(self);
         self.card_declared.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.card_closed.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        if !had_deferred {
+            return false;
+        }
         for step in &self.deferred().copies {
             // The profiler's zone of the step, by kind (fine zones).
             let _zone = if mindfuckery_tracy::fine() {
@@ -12353,6 +12489,7 @@ impl HostList {
             PREPARING[0].fetch_add(since(), Ordering::Relaxed);
             PREPARING[1].fetch_add(copied as u64, Ordering::Relaxed);
         }
+        true
     }
 }
 
