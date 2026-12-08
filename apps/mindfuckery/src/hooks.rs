@@ -1606,8 +1606,16 @@ static UPSCALER_CAPS: AtomicUsize = AtomicUsize::new(0);
 /// Maps the title's native upscaler mode pick using its capability byte and whether
 /// a PC upscaler (DLSS/FSR) is answering in this run.
 fn map_upscaler_mode(picked: u32, caps: u8, pc_upscaler_answers: bool) -> u32 {
+    // The title's own temporal upscaler pick (6) is kept by default: the
+    // FidelityFX path's (7) motion vectors trail under frame generation
+    // (upstream larp#2908). MINDFUCKERY_TAA2_UPSCALER=0 restores the remap.
+    static KEEP_TAA2: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let keep_taa2 = *KEEP_TAA2.get_or_init(|| std::env::var("MINDFUCKERY_TAA2_UPSCALER").map_or(true, |v| v != "0"));
+    if keep_taa2 {
+        return 6;
+    }
     if pc_upscaler_answers {
-        if picked == 6 && caps & 0x40 != 0 { 7 } else { picked }
+        if picked == 6 && caps & 0x40 != 0 && !keep_taa2 { 7 } else { picked }
     } else if picked == 7 {
         6
     } else {
