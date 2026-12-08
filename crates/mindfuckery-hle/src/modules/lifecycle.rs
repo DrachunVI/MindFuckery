@@ -7,16 +7,19 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 #![allow(clippy::too_many_arguments)]
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, LazyLock, Mutex};
 use std::thread::ThreadId;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{
+    GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, SetLastError, WPARAM,
+};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows_sys::Win32::UI::WindowsAndMessaging::{self as wm, HMENU};
-use windows_sys::core::{PCSTR, PCWSTR, w};
+use windows_sys::core::{PCSTR, PCWSTR};
 
 use crate::{HleModule, hle_export};
 
@@ -140,8 +143,13 @@ pub extern "system" fn UnregisterAppConstrainedChangeNotification(registration: 
     CONSTRAINED.unregister(registration);
 }
 
-/// The window procedure a title window had before ours.
-const TITLE_PROC: PCWSTR = w!("mindfuckery.wndproc");
+/// The window procedure each subclassed title window had before ours, keyed by
+/// `hwnd as usize`. Kept in process-local storage rather than a Win32 window
+/// property (`SetPropW`), because `SetPropW` allocates a global atom and fails
+/// with `ERROR_NOT_ENOUGH_MEMORY` when the session's global atom table is
+/// exhausted (upstream #2155).
+static TITLE_PROCS: LazyLock<Mutex<HashMap<usize, isize>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub extern "system" fn CreateWindowExW(
     ex_style: u32,
@@ -237,12 +245,39 @@ fn hook(hwnd: HWND) {
     if hwnd.is_null() {
         return;
     }
+    let ours = window_proc as *const () as isize;
     // SAFETY: a window this thread just created. The title's procedure is
-    // stored before ours can run.
+    // recorded before installing `window_proc`, so every forwarded message
+    // reaches it without relying on Win32 window properties (`SetPropW`).
     unsafe {
-        let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
-        wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
-        wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+        let previous = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
+        if previous == 0 || previous == ours {
+            return;
+        }
+        TITLE_PROCS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(hwnd as usize, previous);
+        SetLastError(0);
+        let replaced = wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, ours);
+        if replaced == 0 && GetLastError() != 0 {
+            TITLE_PROCS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&(hwnd as usize));
+            tracing::warn!(
+                hwnd = hwnd as usize,
+                error = %std::io::Error::last_os_error(),
+                "title window: failed to install window procedure; leaving original intact"
+            );
+            return;
+        }
+        if replaced != 0 && replaced != previous && replaced != ours {
+            TITLE_PROCS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(hwnd as usize, replaced);
+        }
     }
     super::theme::apply(hwnd);
     detach_ime(hwnd);
@@ -306,14 +341,25 @@ extern "system" fn window_proc(
     if super::gameinput::mouse::handle_window_message(hwnd, message, wparam, lparam) {
         return 0;
     }
-    // SAFETY: the procedure `hook` stored, called the way the system would.
-    unsafe {
-        let title = wm::GetPropW(hwnd, TITLE_PROC);
+    let title = {
+        let mut procs = TITLE_PROCS.lock().unwrap_or_else(|e| e.into_inner());
         if message == wm::WM_NCDESTROY {
-            wm::RemovePropW(hwnd, TITLE_PROC);
+            procs.remove(&(hwnd as usize))
+        } else {
+            procs.get(&(hwnd as usize)).copied()
         }
-        let title = std::mem::transmute::<*mut c_void, wm::WNDPROC>(title);
-        wm::CallWindowProcW(title, hwnd, message, wparam, lparam)
+    };
+    // SAFETY: `title` is the procedure or Win32 ANSI/Unicode call-proc token
+    // saved by `hook`. Fall back to `DefWindowProcW` if absent rather than
+    // calling `CallWindowProcW(NULL, ...)`.
+    unsafe {
+        match title.filter(|&p| p != 0) {
+            Some(proc) => {
+                let proc = std::mem::transmute::<isize, wm::WNDPROC>(proc);
+                wm::CallWindowProcW(proc, hwnd, message, wparam, lparam)
+            }
+            None => wm::DefWindowProcW(hwnd, message, wparam, lparam),
+        }
     }
 }
 

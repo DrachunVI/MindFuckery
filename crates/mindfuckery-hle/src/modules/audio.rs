@@ -1236,48 +1236,67 @@ fn voice_log(xma: &Xma) {
 /// threads starved the decoder: a voice's output ring ran dry under a
 /// submission's load and the audio lagged and stuttered (#1970). At the
 /// helpers' level it takes its turn again; a user of many cores who
-/// rather keeps the decoder out of the way of everything sets 0.
+/// rather keeps the decoder out of the way of everything sets 0. If the
+/// thread does not start, the log says so and there is nothing to wake.
 fn wake_decoder() {
-    static DECODER: OnceLock<std::thread::Thread> = OnceLock::new();
+    static DECODER: OnceLock<Option<std::thread::Thread>> = OnceLock::new();
     static PARKED: AtomicBool = AtomicBool::new(false);
     static DIRTY: AtomicBool = AtomicBool::new(false);
-    let thread = DECODER.get_or_init(|| {
+    let Some(thread) = DECODER.get_or_init(|| {
         let priority = std::env::var("MINDFUCKERY_XMA_PRIORITY")
             .ok()
             .and_then(|v| v.trim().parse::<i32>().ok())
             .map_or(1, |p| p.clamp(-2, 2));
         tracing::info!(priority, "XMA decoder: thread (MINDFUCKERY_XMA_PRIORITY)");
-        std::thread::Builder::new()
-            .name("mindfuckery XMA decoder".into())
-            .spawn(move || {
-                #[cfg(windows)]
-                if priority != 0 {
-                    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
-                    // SAFETY: this thread's own priority.
-                    unsafe { SetThreadPriority(GetCurrentThread(), priority) };
-                }
-                let mut busy = Vec::new();
-                loop {
-                    DIRTY.store(false, Ordering::SeqCst);
-                    #[cfg(feature = "diagnostics")]
-                    voice_log(&xma());
-                    xma().pump(&mut busy);
-                    if DIRTY.load(Ordering::Acquire) {
-                        continue;
+        decoder_thread(
+            std::thread::Builder::new()
+                .name("mindfuckery XMA decoder".into())
+                .spawn(move || {
+                    #[cfg(windows)]
+                    if priority != 0 {
+                        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
+                        // SAFETY: this thread's own priority.
+                        unsafe { SetThreadPriority(GetCurrentThread(), priority) };
                     }
-                    PARKED.store(true, Ordering::SeqCst);
-                    if !DIRTY.load(Ordering::SeqCst) {
-                        // A 256-byte output block lasts 2.7 ms at 48 kHz mono.
-                        std::thread::park_timeout(std::time::Duration::from_millis(2));
+                    let mut busy = Vec::new();
+                    loop {
+                        DIRTY.store(false, Ordering::SeqCst);
+                        #[cfg(feature = "diagnostics")]
+                        voice_log(&xma());
+                        xma().pump(&mut busy);
+                        if DIRTY.load(Ordering::Acquire) {
+                            continue;
+                        }
+                        PARKED.store(true, Ordering::SeqCst);
+                        if !DIRTY.load(Ordering::SeqCst) {
+                            // A 256-byte output block lasts 2.7 ms at 48 kHz mono.
+                            std::thread::park_timeout(std::time::Duration::from_millis(2));
+                        }
+                        PARKED.store(false, Ordering::Release);
                     }
-                    PARKED.store(false, Ordering::Release);
-                }
-            })
-            .map_or_else(|_| std::thread::current(), |h| h.thread().clone())
-    });
+                }),
+        )
+    }) else {
+        return;
+    };
     DIRTY.store(true, Ordering::SeqCst);
     if PARKED.load(Ordering::SeqCst) && PARKED.swap(false, Ordering::AcqRel) {
         thread.unpark();
+    }
+}
+
+/// The decoder thread `spawned`, if it started. One that did not start is
+/// logged, and nothing takes its place: it used to be the calling thread,
+/// which never decodes, so every XMA voice stayed silent without a word.
+fn decoder_thread<T>(
+    spawned: std::io::Result<std::thread::JoinHandle<T>>,
+) -> Option<std::thread::Thread> {
+    match spawned {
+        Ok(handle) => Some(handle.thread().clone()),
+        Err(error) => {
+            tracing::error!(%error, "XMA decoder thread did not start: XMA voices stay silent");
+            None
+        }
     }
 }
 

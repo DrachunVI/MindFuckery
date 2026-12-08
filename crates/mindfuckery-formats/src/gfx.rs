@@ -174,8 +174,12 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 /// The tags in `range` of `bytes`, up to and including the first end tag.
-/// `None` when a tag runs past the range.
+/// `None` when `range` is out of bounds (including `range.start > range.end`)
+/// or a tag runs past the range.
 fn tags(bytes: &[u8], range: Range<usize>) -> Option<Vec<Tag>> {
+    if range.start > range.end || range.end > bytes.len() {
+        return None;
+    }
     let mut found = Vec::new();
     let mut at = range.start;
     while at < range.end {
