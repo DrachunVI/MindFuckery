@@ -1019,6 +1019,7 @@ mod catalog;
 mod created;
 pub(crate) mod host;
 mod make;
+mod manifest;
 pub(crate) mod samplers;
 pub(crate) use make::progress_panel;
 
