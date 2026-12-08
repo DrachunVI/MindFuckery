@@ -243,7 +243,7 @@ fn staging_override() -> Option<u64> {
 
 /// The title asks for 32 MiB and stops if this fails.
 extern "system" fn set_staging_buffer_size(_: Factory, size: u32) -> HRESULT {
-    let effective = staging_override().unwrap_or_else(|| u64::from(size));
+    let effective = staging_override().unwrap_or_else(|| u64::from(size).max(STAGING_FLOOR));
     tracing::debug!(requested = size, effective, "dstorage: staging buffer size");
     if let Some(scheduler) = scheduler() {
         scheduler.lock().staging = effective;
@@ -361,6 +361,12 @@ struct Scheduler {
 const COST: [u64; 3] = [100, 10, 1];
 /// The console's default staging buffer.
 const STAGING: u64 = 32 << 20;
+/// The staging floor on PC: the title asks for the console's 32 MiB, but a
+/// PC's NVMe and cores take far more requests in flight — the staging bytes
+/// are the cap on decompression parallelism and disk queue depth, so a
+/// bigger buffer shortens bulk streaming without touching the title's
+/// requests. `MINDFUCKERY_DSTORAGE_STAGING_MB` still wins over both.
+const STAGING_FLOOR: u64 = 256 << 20;
 /// Maximum smaller requests that may bypass a blocked minimum-virtual-time
 /// winner before `Lanes::start` pauses bypasses so in-flight staging drains.
 const MAX_HOL_BYPASS: usize = 4;
@@ -452,8 +458,8 @@ fn total_ram_gib() -> Option<u64> {
 ///
 /// Unset `MINDFUCKERY_DSTORAGE_WORKERS` shares system RAM with concurrent host
 /// D3D12 pipeline compilation (~400–600 MiB working set per compile worker,
-/// capped by the same tiers) and DirectStorage staging (`STAGING` = 32 MiB
-/// default, plus per-worker decode allocations and thread stacks). Bounding
+/// capped by the same tiers) and DirectStorage staging (`STAGING_FLOOR` =
+/// 256 MiB floor over the title's 32 MiB ask, plus per-worker decode allocations and thread stacks). Bounding
 /// default decompression workers to `memory_cap(ram_gib)` (4 at <=16 GiB,
 /// 6 at <=24 GiB, 12 at <=32 GiB, 16 at <=64 GiB, 24 above, 8 if unknown;
 /// `GlobalMemoryStatusEx` rounds `ullTotalPhys >> 30` down, so 16/24/32/64 GiB
@@ -490,7 +496,7 @@ fn scheduler() -> Option<&'static Scheduler> {
                     next_id: 0,
                     next_seq: 0,
                     staged: 0,
-                    staging: staging_override().unwrap_or(STAGING),
+                    staging: staging_override().unwrap_or(STAGING_FLOOR),
                     starved: false,
                     blocked: None,
                     clock: [0; 3],
@@ -554,11 +560,14 @@ fn depth_now() -> (usize, usize) {
 /// A worker: runs the next read of the most deserving queue.
 fn work(scheduler: &'static Scheduler) {
     #[cfg(windows)]
-    // SAFETY: pseudo-handle is valid for the current thread; keep decompression below title threads.
+    // SAFETY: pseudo-handle is valid for the current thread. Decompression
+    // workers run at normal priority: at BELOW_NORMAL they starve exactly
+    // when a heavy scene needs them most, and an idle worker costs nothing
+    // on its condvar anyway.
     unsafe {
         windows_sys::Win32::System::Threading::SetThreadPriority(
             windows_sys::Win32::System::Threading::GetCurrentThread(),
-            windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL,
+            windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL,
         );
     }
     let mut lanes = scheduler.lock();
