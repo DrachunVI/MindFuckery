@@ -936,7 +936,23 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
 /// # Safety
 /// `block` must be the title's settings block, [`BLOCK_SIZE`] bytes,
 /// writable, and not read by another thread meanwhile.
+/// `MINDFUCKERY_SETTINGS_DUMP=1`: the whole settings block as u32s at the
+/// first apply, for finding the title's fields the table does not name.
+fn dump_block(block: *const u8) {
+    use std::sync::OnceLock;
+    static ON: OnceLock<bool> = OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var("MINDFUCKERY_SETTINGS_DUMP").is_ok_and(|v| v == "1")) {
+        return;
+    }
+    // SAFETY: the caller's block of BLOCK_SIZE bytes.
+    let words = unsafe { std::slice::from_raw_parts(block.cast::<u32>(), BLOCK_SIZE / 4) };
+    for (i, w) in words.iter().enumerate() {
+        println!("settings dump: +0x{:03x}: 0x{w:08x}", i * 4);
+    }
+}
+
 pub unsafe fn applying(block: *mut u8) {
+    dump_block(block);
     let mut guard = state();
     let Some(s) = guard.as_mut() else { return };
     let first = !s.applied;
