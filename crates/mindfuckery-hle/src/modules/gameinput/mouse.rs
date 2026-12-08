@@ -171,14 +171,14 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
         key: "move_up",
         aliases: &["moveup"],
         label: "Move forward / Gas",
-        about: "Move forward on foot, or accelerate in a vehicle.",
+        about: "Move forward on foot. Gas in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise LMB.",
         default_text: "W",
     },
     ControlMeta {
         key: "move_down",
         aliases: &["movedown"],
         label: "Move backward / Brake",
-        about: "Move backward on foot, or brake/reverse in a vehicle.",
+        about: "Move backward on foot. Brake/reverse in a vehicle only with Keyboard driving on (Vehicle section; applies after a restart); otherwise RMB.",
         default_text: "S",
     },
     ControlMeta {
@@ -509,10 +509,10 @@ struct Bindings {
     focus_vks: Vec<u8>,
     left_trigger_vk: u8,
     right_trigger_vk: u8,
-    move_up: u8,
-    move_down: u8,
-    move_left: u8,
-    move_right: u8,
+    move_up: Vec<u8>,
+    move_down: Vec<u8>,
+    move_left: Vec<u8>,
+    move_right: Vec<u8>,
     /// Vehicle handbrake key when `keyboard_driving = 1` (default Space -> Xbox A,
     /// yielding back to Xbox X in Cinematic Camera so holding Space enables Auto Drive).
     handbrake_vk: u8,
@@ -687,7 +687,7 @@ fn normalize_rebind_vk(vk: u8) -> u8 {
     }
 }
 
-fn parse_ini_text(text: &str) -> HashMap<String, String> {
+pub(crate) fn parse_ini_text(text: &str) -> HashMap<String, String> {
     let mut custom = HashMap::new();
     for line in text.trim_start_matches('\u{FEFF}').lines() {
         let t = line.split([';', '#']).next().unwrap_or("").trim();
@@ -815,7 +815,12 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
                 let parsed: Vec<u8> = trimmed
                     .split(',')
                     .filter_map(|part| parse_vk(part.trim()))
-                    .collect();
+                    .fold(Vec::new(), |mut out, vk| {
+                        if !out.contains(&vk) {
+                            out.push(vk);
+                        }
+                        out
+                    });
                 if !parsed.is_empty() {
                     return parsed;
                 }
@@ -890,10 +895,10 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
         focus_vks: key_for(&["focus"], 0x14),
         left_trigger_vk: single_key(&["lt", "aim_key"], b'Z'),
         right_trigger_vk: single_key(&["rt", "shoot_key"], b'X'),
-        move_up: single_key(&["moveup", "move_up"], b'W'),
-        move_down: single_key(&["movedown", "move_down"], b'S'),
-        move_left: single_key(&["moveleft", "move_left"], b'A'),
-        move_right: single_key(&["moveright", "move_right"], b'D'),
+        move_up: key_for(&["moveup", "move_up"], b'W'),
+        move_down: key_for(&["movedown", "move_down"], b'S'),
+        move_left: key_for(&["moveleft", "move_left"], b'A'),
+        move_right: key_for(&["moveright", "move_right"], b'D'),
         handbrake_vk: single_key(&["handbrake"], 0x20),
         right_stick_mouse_vk: single_key(&["rightstickmouse", "right_stick_mouse"], 0x12),
         walk_vks: walk_keys(custom),
@@ -977,6 +982,40 @@ fn sync_atomics(s: &LiveStore) {
     STORE_INIT.store(true, Ordering::Release);
 }
 
+/// The places a `controls.ini` is looked for, in order: `searched` (the
+/// environment's, the MindFuckery folder's, the folder of `mindfuckery.exe`,
+/// the working folder), then the folder of the title's `settings.ini` (its
+/// data folder), each place once.
+/// The first of `candidates` that can be read, with its text (an empty
+/// file counts: it is the user's, and says "no custom keys"); and the
+/// places tried, in order, up to and with it.
+fn first_controls(candidates: &[PathBuf]) -> (Option<(PathBuf, String)>, Vec<String>) {
+    let mut tried = Vec::new();
+    for path in candidates {
+        tried.push(path.display().to_string());
+        if let Some(text) = read_controls(path) {
+            return (Some((path.clone(), text)), tried);
+        }
+    }
+    (None, tried)
+}
+
+fn controls_candidates(mut searched: Vec<PathBuf>, settings: &std::path::Path) -> Vec<PathBuf> {
+    if let Some(dir) = settings.parent().filter(|d| !d.as_os_str().is_empty()) {
+        searched.push(dir.join("controls.ini"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    searched.retain(|p| seen.insert(place_key(p)));
+    searched
+}
+
+/// What makes two candidate paths one place on Windows: its paths ignore
+/// case and take either slash, so `C:\Games\MindFuckery` and `c:/games/mindfuckery` name
+/// the same folder.
+fn place_key(path: &std::path::Path) -> String {
+    path.to_string_lossy().replace('/', "\\").to_lowercase()
+}
+
 fn store() -> &'static Mutex<LiveStore> {
     static STORE: OnceLock<Mutex<LiveStore>> = OnceLock::new();
     STORE.get_or_init(|| {
@@ -1014,7 +1053,6 @@ fn store() -> &'static Mutex<LiveStore> {
         if let Ok(exe) = std::env::current_exe() {
             if let Some(root) = exe.parent().and_then(|p| p.parent()) {
                 candidates.push(root.join("controls.ini"));
-                candidates.push(root.join("data").join("7952987A").join("controls.ini"));
             }
             if let Some(bin) = exe.parent() {
                 candidates.push(bin.join("controls.ini"));
@@ -1023,22 +1061,19 @@ fn store() -> &'static Mutex<LiveStore> {
         if let Ok(cwd) = std::env::current_dir() {
             candidates.push(cwd.join("controls.ini"));
         }
-        let mut tried: Vec<String> = Vec::new();
-        for path in &candidates {
-            tried.push(path.display().to_string());
-            if let Some(text) = read_controls(path) {
-                custom = parse_ini_text(&text);
-                raw_text = text;
-                loaded_path = Some(path.clone());
-                tracing::info!(
-                    path = %path.display(),
-                    entries = custom.len(),
-                    "loaded custom controls.ini"
-                );
-                break;
-            }
+        let candidates = controls_candidates(candidates, &crate::runtime::title().settings_file());
+        let (found, tried) = first_controls(&candidates);
+        if let Some((path, text)) = found {
+            custom = parse_ini_text(&text);
+            raw_text = text;
+            tracing::info!(
+                path = %path.display(),
+                entries = custom.len(),
+                "loaded custom controls.ini"
+            );
+            loaded_path = Some(path);
         }
-        if custom.is_empty() {
+        if loaded_path.is_none() {
             tracing::warn!(
                 searched = %tried.join("; "),
                 "no controls.ini found (default keybinds in use). To customise keys, copy controls.example.ini to controls.ini in your MindFuckery folder (next to options.ini), or set MINDFUCKERY_CONTROLS_INI to its full path"
@@ -1838,7 +1873,6 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(mindfuckery_core::pad::PadControl, Vec<
         }
         first
     };
-    let one = |vk: u8| if vk != 0 { vec![vk] } else { Vec::new() };
     let mouse_claimed = |vk: u8| {
         cfg.buttons.iter().any(|&(k, _)| k == vk)
             || cfg.focus_vks.contains(&vk)
@@ -1871,10 +1905,10 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(mindfuckery_core::pad::PadControl, Vec<
         // The mouse buttons are the triggers first (`mnk_pad`): aim and shoot.
         (C::LeftTrigger, then(vec![VK_RBUTTON], &[cfg.left_trigger_vk])),
         (C::RightTrigger, then(vec![VK_LBUTTON], &[cfg.right_trigger_vk])),
-        (C::LeftStickUp, one(cfg.move_up)),
-        (C::LeftStickDown, one(cfg.move_down)),
-        (C::LeftStickLeft, one(cfg.move_left)),
-        (C::LeftStickRight, one(cfg.move_right)),
+        (C::LeftStickUp, cfg.move_up.clone()),
+        (C::LeftStickDown, cfg.move_down.clone()),
+        (C::LeftStickLeft, cfg.move_left.clone()),
+        (C::LeftStickRight, cfg.move_right.clone()),
     ]
 }
 
@@ -2520,16 +2554,23 @@ fn apply_driving_overrides(
             0.0
         }
     };
+    let on_any = |vks: &[u8]| -> f32 {
+        if any_bound_vk_held(keys, mb, vks) {
+            1.0
+        } else {
+            0.0
+        }
+    };
     // Move up / down are gas / brake, Shift / Ctrl lean, and the handbrake key
     // sends A (in `eval_buttons`). In normal driving, LMB fires RB without RMB
     // strobing the LB wheel; in Cinematic Camera, RMB / LMB stay LT / RT so
     // `SPEED 1 / 2 / 3 [RMB] [LMB]` prompts work directly alongside W / S.
     if cinematic {
-        *left_trigger = (*left_trigger).max(on(cfg.move_down));
-        *right_trigger = (*right_trigger).max(on(cfg.move_up));
+        *left_trigger = (*left_trigger).max(on_any(&cfg.move_down));
+        *right_trigger = (*right_trigger).max(on_any(&cfg.move_up));
     } else {
-        *left_trigger = on(cfg.left_trigger_vk).max(on(cfg.move_down));
-        *right_trigger = on(cfg.right_trigger_vk).max(on(cfg.move_up));
+        *left_trigger = on(cfg.left_trigger_vk).max(on_any(&cfg.move_down));
+        *right_trigger = on(cfg.right_trigger_vk).max(on_any(&cfg.move_up));
         if !radial_wheel_active && (mb & MB_LEFT) != 0 {
             *buttons |= RIGHT_SHOULDER;
         }
@@ -2637,8 +2678,8 @@ fn apply_flight_overrides(
     let free = |vks: &[u8]| -> f32 {
         if vks.iter().any(|&vk| !f.claims(vk) && bound_vk_held(keys, mb, vk)) { 1.0 } else { 0.0 }
     };
-    *left_x = (held(&f.roll_right) - held(&f.roll_left) + free(&[cfg.move_right]) - free(&[cfg.move_left])).clamp(-1.0, 1.0);
-    *left_y = (held(&f.pitch_down) - held(&f.pitch_up) + free(&[cfg.move_up]) - free(&[cfg.move_down])).clamp(-1.0, 1.0);
+    *left_x = (held(&f.roll_right) - held(&f.roll_left) + free(&cfg.move_right) - free(&cfg.move_left)).clamp(-1.0, 1.0);
+    *left_y = (held(&f.pitch_down) - held(&f.pitch_up) + free(&cfg.move_up) - free(&cfg.move_down)).clamp(-1.0, 1.0);
     *right_trigger = right_trigger.max(held(&f.throttle_up));
     *left_trigger = left_trigger.max(held(&f.throttle_down));
     // the game's aircraft scheme (as documented in upstream PRs #482 and #794):
@@ -2665,8 +2706,20 @@ fn stronger(key: f32, mouse: f32) -> f32 {
 /// Builds a `PadState` from PC Mouse & Keyboard when `MINDFUCKERY_CONTROLS=mnk` or mouse is captured.
 pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     let cfg = load_config();
+    let mb = if CAPTURED.load(Ordering::Relaxed) {
+        MOUSE_BUTTONS.load(Ordering::Relaxed)
+    } else {
+        0
+    };
     let on = |vk: u8| -> f32 {
         if key_held(keys, vk) {
+            1.0
+        } else {
+            0.0
+        }
+    };
+    let on_any = |vks: &[u8]| -> f32 {
+        if any_bound_vk_held(keys, mb, vks) {
             1.0
         } else {
             0.0
@@ -2679,12 +2732,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     MAP_OPEN_HINT.store(map_open, Ordering::Relaxed);
     LAST_MAP_POLL_US.store(super::now(), Ordering::Release);
     let wheel_open = crate::mousehook::refresh_radial_wheel_cache();
-
-    let mb = if captured {
-        MOUSE_BUTTONS.load(Ordering::Relaxed)
-    } else {
-        0
-    };
 
     // Where the player sits, read only when a seat feature is on.
     let force_on_foot = FORCE_ON_FOOT_MODE.load(Ordering::Relaxed);
@@ -2747,8 +2794,8 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     };
     let mut left_trigger = bound_trigger(cfg.left_trigger_vk, MB_RIGHT);
     let mut right_trigger = bound_trigger(cfg.right_trigger_vk, MB_LEFT);
-    let mut left_y = on(cfg.move_up) - on(cfg.move_down);
-    let mut left_x = on(cfg.move_right) - on(cfg.move_left);
+    let mut left_y = on_any(&cfg.move_up) - on_any(&cfg.move_down);
+    let mut left_x = on_any(&cfg.move_right) - on_any(&cfg.move_left);
     if driving {
         apply_driving_overrides(
             &cfg,
@@ -3186,10 +3233,10 @@ mod tests {
             focus_vks: vec![0x14],
             left_trigger_vk: b'Z',
             right_trigger_vk: b'X',
-            move_up: b'W',
-            move_down: b'S',
-            move_left: b'A',
-            move_right: b'D',
+            move_up: vec![b'W'],
+            move_down: vec![b'S'],
+            move_left: vec![b'A'],
+            move_right: vec![b'D'],
             handbrake_vk: 0x20,
             right_stick_mouse_vk: 0x12,
             walk_vks: Vec::new(),
@@ -3641,6 +3688,101 @@ mod tests {
         let d = default_bindings();
         assert_eq!(eval_buttons(&d, &[], MB_X1, false, false, true), LEFT_SHOULDER);
         assert_eq!(eval_buttons(&d, &[], MB_X2, false, false, true), RIGHT_SHOULDER);
+    }
+
+    /// W / S drive only with keyboard_driving on; their help says so.
+    #[test]
+    fn the_gas_and_brake_rows_name_the_keyboard_driving_toggle() {
+        for key in ["move_up", "move_down"] {
+            let m = CONTROLS.iter().find(|m| m.key == key).expect("a row");
+            assert!(m.about.contains("Keyboard driving"), "{key}: {}", m.about);
+            assert!(m.about.contains("restart"), "{key}: {}", m.about);
+        }
+    }
+
+    #[test]
+    fn controls_candidates_add_the_data_folder_last_and_each_place_once() {
+        let bin = PathBuf::from("/mindfuckery/bin/controls.ini");
+        let got = controls_candidates(
+            vec![
+                PathBuf::from("/mindfuckery/controls.ini"),
+                bin.clone(),
+                bin.clone(),
+            ],
+            std::path::Path::new("/data/7952987A/settings.ini"),
+        );
+        assert_eq!(
+            got,
+            vec![
+                PathBuf::from("/mindfuckery/controls.ini"),
+                bin,
+                PathBuf::from("/data/7952987A/controls.ini"),
+            ]
+        );
+    }
+
+    #[test]
+    fn controls_candidates_take_a_folder_once_whatever_its_case_or_slashes() {
+        let got = controls_candidates(
+            vec![
+                PathBuf::from(r"C:\Games\MindFuckery\controls.ini"),
+                PathBuf::from(r"c:\games\mindfuckery\CONTROLS.INI"),
+                PathBuf::from("c:/Games/MindFuckery/controls.ini"),
+            ],
+            std::path::Path::new(r"C:\GAMES\MINDFUCKERY\settings.ini"),
+        );
+        // The first spelling met is the one kept.
+        assert_eq!(got, vec![PathBuf::from(r"C:\Games\MindFuckery\controls.ini")]);
+    }
+
+    #[test]
+    fn first_controls_takes_the_first_readable_file_even_when_empty() {
+        let root = std::env::temp_dir().join(format!("mindfuckery-controls-first-{}", std::process::id()));
+        let (high, data) = (root.join("mindfuckery"), root.join("data").join("7952987A"));
+        std::fs::create_dir_all(&high).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let missing = root.join("bin").join("controls.ini");
+        std::fs::write(data.join("controls.ini"), "sensitivity=2.5\n").unwrap();
+
+        // Only the title's data folder has one: it is loaded, its keys read.
+        let order = [
+            missing.clone(),
+            high.join("controls.ini"),
+            data.join("controls.ini"),
+        ];
+        let (found, tried) = first_controls(&order);
+        let (path, text) = found.unwrap();
+        assert_eq!(path, data.join("controls.ini"));
+        assert_eq!(
+            parse_ini_text(&text).get("sensitivity").map(String::as_str),
+            Some("2.5")
+        );
+        assert_eq!(tried.len(), 3);
+
+        // An empty file earlier in the order wins: loaded (no warning), no keys.
+        std::fs::write(high.join("controls.ini"), "").unwrap();
+        let (found, tried) = first_controls(&order);
+        let (path, text) = found.unwrap();
+        assert_eq!(path, high.join("controls.ini"));
+        assert!(parse_ini_text(&text).is_empty());
+        assert_eq!(tried.len(), 2);
+
+        // None anywhere: nothing loaded, every place tried.
+        let none = [missing.clone(), root.join("nowhere").join("controls.ini")];
+        assert_eq!(
+            first_controls(&none),
+            (None, none.iter().map(|p| p.display().to_string()).collect())
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn controls_candidates_skip_a_settings_file_with_no_folder() {
+        let got = controls_candidates(
+            vec![PathBuf::from("controls.ini")],
+            std::path::Path::new("settings.ini"),
+        );
+        assert_eq!(got, vec![PathBuf::from("controls.ini")]);
     }
 
 }

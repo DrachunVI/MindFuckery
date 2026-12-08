@@ -1699,6 +1699,13 @@ impl Store {
         let finished = crate::host::finished();
         self.going.retain(|&(started, at, _)| finished < started || frame < at + GOING_FRAMES);
         let Some(f) = crate::cardmem::figures() else {
+            // An explicit `MINDFUCKERY_KEPT_MIPS_MB` applies even when the
+            // card reports no memory budget: the limit is then all there is.
+            if let Some(cap) = kept_cap() {
+                self.limit = kept_limit(0, Some(cap));
+                self.trim_to_limit(frame);
+                return;
+            }
             premise(KEPT_NO_BUDGET, || "the system reports no budget for the card's memory: nothing is kept".into());
             self.limit = 0;
             self.trim_to_limit(frame);
